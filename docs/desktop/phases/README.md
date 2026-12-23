@@ -73,4 +73,5 @@ Phase 0 fills this table. If a spike says no, change the plan before Phase 1.
 | D-31 | PDFs are read on the Mac and only the needed pages are sent. Scanned PDFs are refused in plain words until OCR is chosen | Phase 10 §4 |
 | D-32 | No public release on this engine before Anthropic answers in writing | Phase 10, "Is it allowed?" |
 | D-33 | The app looks like the owner's portfolio (0.5.0): off-white page, black ink, Barlow Condensed headings, Roboto text, mono tags, hairlines, no rounded corners and no shadows. Source kinds differ by fill, icon and label instead of colour. Tokens: `web/style.css` | Owner ruling 2026-12-23 |
+| D-35 | D-33 is reversed (0.6.0): the app follows Perplexity's current design instead, in light and dark: soft corners, system sans interface, Charter for headings and answers, mono source tags. Its fonts and logo are not used. Tokens: `web/style.css` | Owner ruling 2026-12-23 |
 | D-34 | Sonnet 5.6 and Opus 5.6 join the model list; Sonnet 5.6 is the default | Owner ruling 2026-12-23; eval in phase 10 |

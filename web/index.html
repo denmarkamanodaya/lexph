@@ -24,8 +24,8 @@
 <!-- Desktop launch screen (ui/loading.js): shown until the law index has warmed. Hidden in the
      web build; scripts/build.mjs shows it from the first paint in the desktop build. -->
 <div id="loading" class="loading" role="status" aria-live="polite" hidden>
+  <span class="home-mark" data-icon="scale" aria-hidden="true"></span>
   <p id="loadingText" class="loading-text">Loading Philippine laws…</p>
-  <p class="loading-name" aria-hidden="true">LexPH</p>
   <div class="loading-bar" aria-hidden="true"></div>
 </div>
 
@@ -70,7 +70,7 @@
   <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
   <aside id="sidebar" class="sidebar">
     <div class="brand"><span>LexPH</span></div>
-    <button id="newThread" class="new-thread"><span>New Thread</span><kbd>⌘K</kbd></button>
+    <button id="newThread" class="new-thread"><span data-icon="plus"></span><span>New thread</span><kbd>⌘K</kbd></button>
     <nav>
       <button type="button" data-view="home" class="nav-item"><span data-icon="search"></span>Home</button>
       <button type="button" data-view="library" class="nav-item"><span data-icon="library"></span>Library</button>
@@ -92,14 +92,17 @@
     <div id="notice" class="notice" role="alert" hidden><span></span><button type="button" aria-label="Dismiss">×</button></div>
     <!-- Home -->
     <section id="home" class="view home">
-      <div class="wordmark" aria-hidden="true">LexPH</div>
+      <span class="home-mark" data-icon="scale" aria-hidden="true"></span>
       <h1 class="home-title">What are we researching?</h1>
       <div id="homeSlot" class="composer-slot"></div>
       <div class="suggestions">
-        <button data-q="Make a case digest: facts, issues, ruling, ratio decidendi and doctrines.">Case digest</button>
-        <button data-q="Summarize the main argument of this paper and the key authorities it relies on.">Summarize a paper</button>
-        <button data-q="Give me 3 bar-exam style questions from this material, with suggested answers.">Bar-style practice</button>
-        <button data-q="Explain this ruling in plain language for a first-year law student.">Explain simply</button>
+        <h2>Suggested for you</h2>
+        <div class="suggestion-cards">
+          <button type="button" data-q="Make a case digest: facts, issues, ruling, ratio decidendi and doctrines."><span data-icon="file-text"></span><b>Case digest</b><span>Facts, issues, ruling and doctrines.</span></button>
+          <button type="button" data-q="Summarize the main argument of this paper and the key authorities it relies on."><span data-icon="library"></span><b>Summarize a paper</b><span>Main argument and key authorities.</span></button>
+          <button type="button" data-q="Give me 3 bar-exam style questions from this material, with suggested answers."><span data-icon="pencil"></span><b>Bar-style practice</b><span>Three questions with suggested answers.</span></button>
+          <button type="button" data-q="Explain this ruling in plain language for a first-year law student."><span data-icon="gavel"></span><b>Explain simply</b><span>A ruling in plain language.</span></button>
+        </div>
       </div>
     </section>
 

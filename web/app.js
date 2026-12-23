@@ -16,13 +16,13 @@ import { renderComposer, renderModelPicker, setDraft } from './ui/composer.js';
 import { openSettings, renderSettingsEntry } from './ui/settings.js';
 import { shouldOnboard } from './ui/settings-flow.js';
 import { openApp, setOnUnlock, showGate } from './ui/gate.js';
-import { playEntrance } from './ui/reveal.js';
 import { closeDrawer, toggleDrawer } from './ui/drawer.js';
 
 // ---------- theme (applied first, so the page never paints in the wrong theme) ----------
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $$('[data-theme-choice]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === theme)));
+  void api.setWindowTheme(theme, getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
 }
 applyTheme(prefs.getTheme());
 hydrateIcons();
@@ -92,7 +92,6 @@ async function launchDesktop() {
   const { timedOut } = await waitForLaw(api, { onCount: showLoading });
   hideLoading();
   openApp();
-  playEntrance($('#home'));
   renderVersion().catch(handleError);
   await boot();
   if (timedOut) notify('Statute search is still loading. Your first statute question may be slow.');
