@@ -4,6 +4,7 @@ use super::{CommandResult, Shared, blocking};
 use crate::composition::Composition;
 use lexph_contracts::envelopes::{ConfigResponse, FeaturesDto, UsageResponse};
 use lexph_contracts::shapes::{ModelOptionDto, UsageDto};
+use lexph_core::ports::ClaudeStatus;
 use lexph_core::usecases::settings;
 use tauri::State;
 
@@ -30,7 +31,7 @@ pub fn config(app: &Composition) -> CommandResult<ConfigResponse> {
                 law_ready: f.law_ready,
                 cases: f.cases,
                 case_count: f.case_count,
-                ai_ready: app.ai_ready(),
+                ai_ready: app.claude_status() == ClaudeStatus::Ready,
             }
         },
     })

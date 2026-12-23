@@ -1,36 +1,30 @@
-//! The ask use case: ported from `ask-question/v1.test.ts`, plus file ids, cancel and the desktop
-//! attachment rule.
+//! The ask use case: what is stored, counted and refused, and the attached documents.
 
 // Test helpers outside #[test] fns: a failed setup must fail the test loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use lexph_core::domain::model_request::{FollowUps, ModelEvent, TurnBlock};
+use lexph_core::domain::model_request::{AttachedDoc, FollowUps, ModelTurn};
+use lexph_core::domain::pages::PageRange;
 use lexph_core::error::ErrorCode;
 use lexph_core::model::DocStatus;
 use lexph_core::model::{Role, Usage};
-use lexph_core::ports::{ChatStore, DocStore, NeverCancelled, UsageMeter};
+use lexph_core::ports::{ChatStore, ClaudeStatus, DocStore, NeverCancelled, UsageMeter};
 use lexph_core::usecases::ask::{Question, ask};
 use lexph_core::util::time::utc_day;
-use lexph_testkit::builders::{doc, part, uploaded_doc};
+use lexph_testkit::builders::{doc, part};
 use lexph_testkit::contract::assert_code;
-use lexph_testkit::fakes::{FixedFollowUps, ScriptedModel};
+use lexph_testkit::fakes::FixedFollowUps;
 use lexph_testkit::world::{ANSWER_USAGE, START_MS, World};
 
 mod ask_support;
 
 use ask_support::*;
 
-/// A world whose chat attaches one uploaded doc; the model answers "Held [1]." and Haiku
-/// suggests "Why?" for 9 + 3 tokens.
+/// A world whose model looks up a law, answers "Held [1]." and Haiku suggests "Why?" for 9 + 3
+/// tokens.
 fn answering_world() -> World {
-    let mut w = world_with_chat(&[D]);
-    w.store.create_doc(&uploaded_doc(D)).unwrap();
-    let events = vec![
-        ModelEvent::Text("Held".into()),
-        page_citation(0, 3),
-        ModelEvent::Text(".".into()),
-    ];
-    w.model = ScriptedModel::new(script(events, "end_turn"));
+    let steps = vec![search_laws("RA 9262 Sec. 5"), say("Held [[S1]]"), say(".")];
+    let mut w = world_playing(&[], steps);
     let usage = Usage {
         input: 9,
         output: 3,
@@ -53,7 +47,14 @@ fn streams_the_answer_and_stores_both_messages() {
 
     assert_eq!(
         sink.events,
-        ["open", "text:Held", "citation:1", "text:.", "followups:1"]
+        [
+            "open",
+            "search:RA 9262 Sec. 5:3:law",
+            "text:Held",
+            "citation:1",
+            "text:.",
+            "followups:1"
+        ]
     );
     assert_eq!(done.message.text, "Held [1].");
     assert_eq!(
@@ -61,7 +62,7 @@ fn streams_the_answer_and_stores_both_messages() {
         (Some("end_turn"), ANSWER_USAGE)
     );
     assert_eq!(done.message.follow_ups, ["Why?"]);
-    assert_eq!(sink.citations[0].quote, "held\nthat");
+    assert_eq!(done.message.citations, sink.citations);
     let stored = w.store.recent_messages(C, 10).unwrap();
     let roles: Vec<Role> = stored.iter().map(|m| m.role).collect();
     assert_eq!(roles, [Role::User, Role::Assistant]);
@@ -130,25 +131,30 @@ fn refuses_at_the_daily_cap_with_the_wait_until_midnight_utc() {
 }
 
 #[test]
-fn refuses_with_key_missing_when_no_key_is_saved_and_counts_nothing() {
-    let mut w = world_with_chat(&[]);
-    w.key_configured = false;
-    w.daily_cap = 1;
+fn refuses_and_counts_nothing_unless_claude_code_is_ready() {
+    let refusals = [
+        (ClaudeStatus::NotInstalled, ErrorCode::ClaudeNotInstalled),
+        (ClaudeStatus::NotSignedIn, ErrorCode::ClaudeNotSignedIn),
+        (ClaudeStatus::KeyLogin, ErrorCode::ClaudeKeyLogin),
+        (ClaudeStatus::Unavailable, ErrorCode::UpstreamUnavailable),
+    ];
+    for (status, code) in refusals {
+        let mut w = world_with_chat(&[]);
+        w.daily_cap = 1;
+        w.connection.set(status);
 
-    assert_code(
-        run(&w, "q", &mut Recorder::default()),
-        ErrorCode::KeyMissing,
-    );
+        assert_code(run(&w, "q", &mut Recorder::default()), code);
 
-    assert_eq!(w.model.requests().len(), 0);
-    assert_eq!(w.store.recent_messages(C, 10).unwrap().len(), 0);
-    // The refused question used none of today's one allowed question.
-    w.key_configured = true;
-    run(&w, "q", &mut Recorder::default()).unwrap();
+        assert_eq!(w.model.requests().len(), 0);
+        assert_eq!(w.store.recent_messages(C, 10).unwrap().len(), 0);
+        // The refused question used none of today's one allowed question.
+        w.connection.set(ClaudeStatus::Ready);
+        run(&w, "q", &mut Recorder::default()).unwrap();
+    }
 }
 
 #[test]
-fn refuses_an_attachment_that_is_not_ready_or_not_uploaded() {
+fn refuses_an_attachment_that_is_not_ready_or_not_read() {
     for attached in [doc(D, DocStatus::Processing), doc(D, DocStatus::Ready)] {
         let w = world_with_chat(&[D]);
         w.store.create_doc(&attached).unwrap();
@@ -177,44 +183,36 @@ fn a_question_refused_for_its_attachment_is_not_counted_against_the_cap() {
 }
 
 #[test]
-fn sends_parts_with_page_titles_and_maps_their_citations_back() {
+fn offers_whole_docs_and_old_parts_by_their_original_pages() {
     let p2 = format!("{P}:p2");
-    let mut w = world_with_chat(&[D, &p2]);
-    w.store.create_doc(&uploaded_doc(D)).unwrap();
-    let mut split = uploaded_doc(P);
-    (split.file_id, split.parts, split.title) = (None, vec![part(1), part(2)], "Big".into());
+    let w = world_with_chat(&[D, &p2]);
+    w.add_doc(D, &["one", "two"]);
+    let split = lexph_core::model::Doc {
+        parts: vec![part(1), part(2)],
+        title: "Big".into(),
+        ..doc(P, DocStatus::Ready)
+    };
     w.store.create_doc(&split).unwrap();
-    w.model = ScriptedModel::new(script(vec![page_citation(1, 3)], "end_turn"));
-    let mut sink = Recorder::default();
+    let texts = vec!["page".to_owned(); 150];
+    lexph_core::ports::PageStore::replace_pages(&w.store, P, &texts).unwrap();
 
-    run(&w, "q", &mut sink).unwrap();
+    run(&w, "q", &mut Recorder::default()).unwrap();
 
-    let blocks = &w.model.requests()[0].turns[0].blocks;
+    let attached = |doc_id: &str, title: &str, start_page, end_page| AttachedDoc {
+        doc_id: doc_id.into(),
+        title: title.into(),
+        pages: PageRange {
+            start_page,
+            end_page,
+        },
+    };
+    // Part 2 covers pages 101 to 200; the document has only 150.
     assert_eq!(
-        blocks[0],
-        TurnBlock::Doc {
-            file_id: format!("file_{D}"),
-            title: format!("Doc {D}"),
-            is_cache_breakpoint: false
-        }
-    );
-    assert_eq!(
-        blocks[1],
-        TurnBlock::Doc {
-            file_id: "file_part_2".into(),
-            title: "Big (pp. 101\u{2013}200)".into(),
-            is_cache_breakpoint: true
-        }
-    );
-    let c = &sink.citations[0];
-    assert_eq!(
-        (
-            c.doc_id.as_deref(),
-            c.doc_title.as_str(),
-            c.page,
-            c.end_page
-        ),
-        (Some(P), "Big", Some(103), Some(103))
+        w.model.requests()[0].docs,
+        [
+            attached(D, &format!("Doc {D}"), 1, 2),
+            attached(P, "Big", 101, 150)
+        ]
     );
 }
 
@@ -228,14 +226,11 @@ fn titles_the_chat_from_its_first_question_only_and_sends_history() {
 
     assert_eq!(w.store.get_chat(C).unwrap().value.title, "x".repeat(60));
     let turns = &w.model.requests()[1].turns;
-    let texts: Vec<_> = turns.iter().map(|t| (t.role, t.blocks.clone())).collect();
-    assert_eq!(texts.len(), 3);
-    assert_eq!(
-        texts[1],
-        (Role::Assistant, vec![TurnBlock::Text("Answer.".into())])
-    );
-    assert_eq!(
-        texts[2],
-        (Role::User, vec![TurnBlock::Text("second".into())])
-    );
+    let turn = |role: Role, text: &str| ModelTurn {
+        role,
+        text: text.into(),
+    };
+    assert_eq!(turns.len(), 3);
+    assert_eq!(turns[1], turn(Role::Assistant, "Answer."));
+    assert_eq!(turns[2], turn(Role::User, "second"));
 }

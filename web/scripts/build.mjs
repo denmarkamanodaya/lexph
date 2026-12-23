@@ -18,7 +18,7 @@ const isDesktop = target === 'desktop';
 const defaultOut = isDesktop ? 'dist-desktop' : 'dist';
 const dist = resolve(webRoot, process.env.OUT_DIR ?? defaultOut); // OUT_DIR: a private dev build
 const files = ['index.html', 'style.css', 'app.js'];
-const dirs = ['services', 'ui'];
+const dirs = ['services', 'ui', 'fonts'];
 
 checkSources();
 rmSync(dist, { recursive: true, force: true });

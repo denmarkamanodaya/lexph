@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 #[derive(Debug, Default)]
 pub(super) struct State {
     pub docs: BTreeMap<String, Versioned<Doc>>,
+    pub pages: BTreeMap<String, Vec<String>>,
     pub chats: BTreeMap<String, Versioned<Chat>>,
     pub messages: Vec<(String, Message)>,
     pub projects: BTreeMap<String, Versioned<Project>>,

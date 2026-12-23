@@ -2,7 +2,7 @@
 
 LexPH is a Philippine legal research assistant for Apple Silicon Macs (M1 or newer) running macOS 14
 or later. It searches Philippine laws and Supreme Court decisions on your Mac, reads the PDFs you
-upload, and answers with citations. It uses Claude, so you need your own Claude API key (step 3).
+upload, and answers with citations. It uses Claude, so you need your own Claude plan (step 3).
 
 ## 1. Get the app
 
@@ -31,19 +31,30 @@ again:
 xattr -dr com.apple.quarantine /Applications/LexPH.app
 ```
 
-## 3. Connect your Claude account
+## 3. Connect your Claude plan
 
-On first launch LexPH loads the law index, then opens **Connect your Claude account**.
+LexPH answers through **Claude Code**, Anthropic's own program, signed in with your own Claude plan.
+There is no API key and LexPH never sees your password. You need a Claude plan that includes Claude
+Code (Pro or Max). You only do this once.
 
-1. Click **Anthropic console**, sign in or create an account, and add a payment method or credit.
-2. Under **API keys**, create a key and copy it. It starts with `sk-ant-`.
-3. Paste it in LexPH and click **Save**. LexPH checks the key with Anthropic before saving it.
+1. Open **Terminal** (in Applications → Utilities).
+2. Paste this line and press Return. It installs Claude Code from Anthropic:
 
-- The key is kept in your Mac's Keychain. LexPH sends it only to Anthropic.
-- You pay Anthropic directly for your own questions. **Settings → Daily question limit** (100 by
-  default) is a safety brake on that bill. You can also set a monthly spend limit in the Anthropic
-  console.
-- To change or remove the key later, open **Settings** (bottom of the sidebar).
+   ```
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+
+3. Type `claude`, press Return, and sign in with your Claude account when it asks. Then close
+   Terminal.
+4. In LexPH, open **Settings → Claude connection** and click **Check again**. It shows **Ready**.
+
+- Use your own Claude account. Do not share one account between people.
+- Questions count against your normal Claude limits, together with your other Claude use. When the
+  limit is reached, LexPH says when it resets and you can use **Search only** until then.
+- If you turned on paid extra usage in your Claude account, going over the limit can cost money. You
+  can turn it off in Claude's settings.
+- **Settings → Daily question limit** (100 by default) is an extra brake.
+- You can skip this step: **Search only** needs no Claude at all.
 
 ## 4. Your documents and chats
 
@@ -52,12 +63,14 @@ On first launch LexPH loads the law index, then opens **Connect your Claude acco
   (Finder: **Go → Go to Folder…**, paste that path, press Return).
 - **Back up:** quit LexPH, then copy that whole folder somewhere safe. To restore, quit LexPH and
   copy it back.
-- Deleting LexPH from Applications does not delete that folder or the saved key.
+- Deleting LexPH from Applications does not delete that folder.
 
 ## 5. Things to know
 
-- **Your questions and attached PDFs are sent to Anthropic** under your own API account, to answer
-  them. Nothing else leaves your Mac.
+- **Your question, the recent messages in that chat and the passages found are sent to Anthropic**
+  through your own Claude Code. Claude Code also adds your account email, macOS version, working
+  folder and the date. PDFs stay on your Mac; only the pages a question needs are sent.
+- **Scanned PDFs cannot be read yet.** LexPH reads PDFs that contain real text.
 - **LexPH is a research aid, not legal advice.** Answers can be wrong. Check every important
   citation against the official source (SC E-Library, Official Gazette, Lawphil) before you rely on
   it.
@@ -73,10 +86,11 @@ On first launch LexPH loads the law index, then opens **Connect your Claude acco
 Run these on a fresh macOS user account, in order. Each must pass.
 
 1. Install the DMG (sections 1 and 2, including Open Anyway).
-2. After the loading screen, **Connect your Claude account** opens by itself.
-3. Paste a wrong key: Anthropic rejects it and nothing is saved.
-4. Paste a working key: "Key saved", and Send turns on.
+2. After the loading screen, **Settings** opens by itself and shows that Claude is not connected.
+3. Before connecting, ask a question with Search only: matching laws and decisions appear.
+4. Do section 3, then **Check again**: the connection shows Ready.
 5. Ask a question that needs a statute; the answer cites the law.
 6. Upload a PDF, ask about it, and open the PDF citation at its page.
-7. Settings → Remove the key: Send turns off and shows "Add your Claude API key in Settings".
+7. Run `claude auth logout` in Terminal, then **Check again**: LexPH shows Not signed in and offers
+   Search only. Sign in again with `claude`.
 8. Quit and reopen; chats and files are still there.

@@ -10,7 +10,7 @@ export const NAME_MAX = { chat: 120, project: 80, doc: 200 };
 export const state = {
   model: '', models: [], maxAttachedDocs: 0,
   features: {}, // config.features (desktop: { statutes: true }); absent on the web
-  searchOnly: false, // Search-only mode chosen in the composer (phase 9); forced on while no Claude key works
+  searchOnly: false, // Search-only mode chosen in the composer (phase 9); forced on while Claude is not connected
   pendingStatutes: true, // Statutes toggle for the next new thread (contract: Chat.statutes, default true)
   chats: [], chatsCursor: null, projects: [],
   docs: [], docsCursor: null, docsLoaded: false, deletedDocs: new Set(),

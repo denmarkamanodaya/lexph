@@ -1,8 +1,9 @@
-//! Get config and get usage (ported from `get-config` and `get-usage`).
+//! Get config, get usage (ported from `get-config` and `get-usage`) and the daily question limit.
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult, ErrorCode};
+use crate::limits::{MAX_DAILY_QUESTION_CAP, MIN_DAILY_QUESTION_CAP};
 use crate::model::UsageReport;
-use crate::ports::{CaseSearch, Clock, LawSearch, UsageMeter};
+use crate::ports::{CaseSearch, Clock, LawSearch, SettingsStore, UsageMeter};
 use crate::util::time::utc_day;
 
 /// One selectable model: its API id and the label the web shows.
@@ -106,4 +107,30 @@ pub fn features(
 /// Meter failures.
 pub fn get_usage(meter: &dyn UsageMeter, clock: &dyn Clock) -> AppResult<UsageReport> {
     meter.read_usage(&utc_day(clock.now_ms()))
+}
+
+/// The daily question limit in force: the user's, else `default_cap`.
+///
+/// # Errors
+/// `INTERNAL` on a storage failure (fail closed: no guessed limit).
+pub fn daily_question_cap(settings: &dyn SettingsStore, default_cap: u32) -> AppResult<u32> {
+    Ok(settings.daily_question_cap()?.unwrap_or(default_cap))
+}
+
+/// Saves a new daily question limit.
+///
+/// # Errors
+/// `VALIDATION_FAILED` outside 1..=10000; `INTERNAL` on a storage failure.
+pub fn update_daily_question_cap(settings: &dyn SettingsStore, cap: u32) -> AppResult<u32> {
+    if !(MIN_DAILY_QUESTION_CAP..=MAX_DAILY_QUESTION_CAP).contains(&cap) {
+        return Err(AppError::new(
+            ErrorCode::ValidationFailed,
+            format!(
+                "the daily question limit must be from {MIN_DAILY_QUESTION_CAP} to \
+                 {MAX_DAILY_QUESTION_CAP}"
+            ),
+        ));
+    }
+    settings.set_daily_question_cap(cap)?;
+    Ok(cap)
 }

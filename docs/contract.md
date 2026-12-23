@@ -86,8 +86,10 @@ Optional values are `null`, never omitted. Instants are UTC ISO-8601 with `Z` an
 | `AI_DISABLED` | 503 + `Retry-After` | tell the user |
 | `UPSTREAM_UNAVAILABLE` | 503 | retry later |
 | `INTERNAL` | 500 | retry later |
-| `KEY_MISSING` | desktop only (Phase 8) | open Settings: no Claude API key is saved |
-| `KEY_INVALID` | desktop only (Phase 8) | open Settings: the key is malformed or Anthropic rejected it (401) |
+| `CLAUDE_NOT_INSTALLED` | desktop only (Phase 10) | open Settings: Claude Code is not installed |
+| `CLAUDE_NOT_SIGNED_IN` | desktop only (Phase 10) | open Settings: Claude Code is not signed in, or its sign-in expired |
+| `CLAUDE_KEY_LOGIN` | desktop only (Phase 10) | open Settings: Claude Code is signed in with an API key or a cloud provider, which LexPH never uses |
+| `PLAN_LIMIT_REACHED` | desktop only (Phase 10) | tell the user when to try again (`retryAfter` seconds, or `null` when unknown); offer Search only |
 
 ## Storage
 
@@ -315,10 +317,16 @@ Config      + { features: { statutes: boolean, lawCount?: int ≥ 0, lawReady: b
   treat a missing `cases` as `false`.
 - `caseCount` is the number of decisions in `phcases.db`, read from its meta table; it is omitted when the index is
   absent or cannot count them. The desktop web uses `features.cases` to say it is loading the decisions too.
-- `aiReady` (Phase 8, LexPH) is true when a Claude API key is saved. When false, the web disables Send, shows
-  "Add your Claude API key in Settings", and opens Settings by itself on launch if no key is saved at all. A web
+- `aiReady` (Phase 10) is true when the user's Claude Code is installed and signed in with a Claude subscription
+  (`get_claude_status` is `ready`). When false, the web offers Search only and opens Settings by itself on launch. A web
   build without the field (absent) never gates. `dailyQuestionCap` in `get_config` is the limit in force: the
   user's from `update_settings`, else the default 100.
+
+### Documents (Phase 10, desktop)
+
+A confirmed PDF of any size stays whole: its page texts are read and stored on the Mac, `parts` is `[]`, and nothing
+is uploaded. Docs split by an older version keep their `parts`, and `<docId>:p<n>` still attaches one page range. A
+`doc` citation's `quote` is the text of the cited page or passage, and `page` is the page in the original PDF.
 
 ### Desktop IPC
 
@@ -339,9 +347,8 @@ it replaces.
 | Command | Request | Response | Errors (besides `INTERNAL`) | Replaces |
 |---|---|---|---|---|
 | `get_config` | `{}` | `{ model, models, maxAttachedDocs, dailyQuestionCap, features }` | — | `GET /v1/config` |
-| `get_key_status` | `{}` | `{ configured: boolean, hint: string \| null }` (`hint` = the key's last 4 characters) | — | (desktop only, Phase 8) |
-| `set_api_key` | `{ key }` | the same as `get_key_status`. The shell checks the format (`sk-ant-`, ≤ 256 bytes, no spaces), checks the key live with `GET /v1/models?limit=1`, saves it in the macOS Keychain (service `ph.lexph.desktop.claude-key`) and uses it for every later Claude call. Docs waiting for a key are then processed. | `KEY_INVALID` (bad format, 401 or 403), `UPSTREAM_UNAVAILABLE` (the check could not be made). Nothing is saved on an error. | (desktop only) |
-| `remove_api_key` | `{}` | `{ configured: false, hint: null }` | — | (desktop only) |
+| `get_claude_status` | `{}` | `{ status: "ready" \| "not_installed" \| "not_signed_in" \| "api_key" \| "unavailable" }`, checked now with `claude auth status` | — | (desktop only, Phase 10) |
+| (Tauri `app.getVersion`) | — | the version text, such as `0.5.0`; shown at the foot of the sidebar | — | (desktop only; no LexPH command) |
 | `get_settings` | `{}` | `{ dailyQuestionCap }` | — | (desktop only) |
 | `update_settings` | `{ dailyQuestionCap: int 1..10000 }` | `{ dailyQuestionCap }` | `VALIDATION_FAILED` | (desktop only) |
 | `list_docs` | `{ cursor: string \| null }` | `{ items: Doc[], nextCursor }` | `VALIDATION_FAILED` | `GET /v1/docs` |
@@ -362,21 +369,21 @@ it replaces.
 | `update_chat` | `{ chatId, patch: { title?, docIds?, pinned?, projectId? } }` | `{ chat }` | `VALIDATION_FAILED`, `CHAT_NOT_FOUND`, `DOC_NOT_FOUND`, `PROJECT_NOT_FOUND` | `PATCH /v1/chats/{id}` |
 | `delete_chat` | `{ chatId }` | `{ deleted: true }` | `CHAT_NOT_FOUND` | `DELETE /v1/chats/{id}` |
 | `get_usage` | `{}` | `{ today: Usage, total: Usage }` | — | `GET /v1/usage` |
-| `ask` | `{ chatId, text, model: string \| null, onEvent: Channel<AskEvent> }` | `null`, after the last event is sent | pre-stream: `VALIDATION_FAILED`, `CHAT_NOT_FOUND`, `DOC_NOT_FOUND`, `KEY_MISSING` (not counted against the cap), `DAILY_CAP_REACHED`, `AI_DISABLED`; an `error` event carries `KEY_INVALID` when Anthropic answers 401 | `POST {STREAM_URL}/v1/chats/{id}/ask` |
+| `ask` | `{ chatId, text, model: string \| null, onEvent: Channel<AskEvent> }` | `null`, after the last event is sent | pre-stream: `VALIDATION_FAILED`, `CHAT_NOT_FOUND`, `DOC_NOT_FOUND`, `CLAUDE_NOT_INSTALLED`, `CLAUDE_NOT_SIGNED_IN`, `CLAUDE_KEY_LOGIN`, `UPSTREAM_UNAVAILABLE` (Claude Code cannot be checked) (none of them counts against the cap), `DAILY_CAP_REACHED`, `AI_DISABLED`; an `error` event can carry `PLAN_LIMIT_REACHED`, `CLAUDE_NOT_SIGNED_IN` or `CLAUDE_KEY_LOGIN` | `POST {STREAM_URL}/v1/chats/{id}/ask` |
 | `cancel_ask` | `{ chatId }` | `null` | — | (client abort) |
-| `search_offline` | `{ chatId, text: 1..8000 }` | `{ message }`: the stored assistant message. The shell stores the question, then searches the bundled indexes (up to 8 law provisions, then up to 5 SC decisions; decisions first when `text` names a G.R. number) and stores one numbered, cited line per match, or a no-results line. `stopReason: "search_only"`, `model` and `usage` null. No Claude key, network or daily cap is used (phase 9) | `VALIDATION_FAILED`, `CHAT_NOT_FOUND` | (desktop only) |
-| `open_external` | `{ url }` | `null` | `VALIDATION_FAILED` (not `https:` or host not allowlisted; Phase 8 added `console.anthropic.com` and `huggingface.co`) | (`window.open`) |
+| `search_offline` | `{ chatId, text: 1..8000 }` | `{ message }`: the stored assistant message. The shell stores the question, then searches the bundled indexes (up to 8 law provisions, then up to 5 SC decisions; decisions first when `text` names a G.R. number) and stores one numbered, cited line per match, or a no-results line. `stopReason: "search_only"`, `model` and `usage` null. No Claude, network or daily cap is used (phase 9) | `VALIDATION_FAILED`, `CHAT_NOT_FOUND` | (desktop only) |
+| `open_external` | `{ url }` | `null` | `VALIDATION_FAILED` (not `https:` or host not allowlisted; Phase 8 added `huggingface.co`) | (`window.open`) |
 
 `AskEvent` is `{ event, data }`, where `event` and `data` are exactly the SSE event name and its JSON data from
 "Stream": `text { text }`, `citation Citation`, `followups { followUps }`, `done { message, usage }`,
-`error { error: { code, message, requestId } }`, and (Phase 4, additive) `search { query, count, kind }`. `done` or
+`error { error: { code, message, requestId, retryAfter: int | null } }` (`retryAfter` is Phase 10), and (Phase 4, additive) `search { query, count, kind }`. `done` or
 `error` is the last event.
 
-`search { query: string ≤ 500, count: int ≥ 0, kind: "law"|"case" }` is sent once per statute or decision search,
+`search { query: string ≤ 500, count: int ≥ 0, kind: "law"|"case"|"doc" }` is sent once per statute, decision or document search,
 before the text that uses it: `query` is the search string the model sent, `count` the number of results returned,
-and `kind` the index searched (`law` for `search_ph_laws`, `case` for `search_ph_cases`; Phase 7, additive). Readers
+and `kind` the index searched (`law` for `search_ph_laws`, `case` for `search_ph_cases`, Phase 7; `doc` for `search_document`, Phase 10; additive). Readers
 treat a missing `kind` as `law`, so events from older builds stay valid. Direct look-ups (`get_law_article`,
-`get_case`) send no event. It is display-only and not
+`get_case`, `read_document_pages`) send no event. It is display-only and not
 persisted on the Message. Builds without statute search never send it; clients ignore unknown events. The web's
 `askStream` takes an optional `onSearch({ query, count })` callback on both transports (the HTTP stream may carry the
 same event; the AWS backend does not send it). `model: null` means the

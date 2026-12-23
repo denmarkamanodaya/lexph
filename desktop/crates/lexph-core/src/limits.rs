@@ -33,14 +33,10 @@ pub const PDF_MAGIC: &str = "%PDF-";
 pub const MAX_PROJECT_NAME: usize = 80;
 /// Most projects the owner may have.
 pub const MAX_PROJECTS: usize = 50;
-/// Most parts one document may have.
+/// Highest part number a document may have (documents split before Phase 10 keep their parts).
 pub const MAX_PARTS: usize = 200;
 /// Desktop only: largest raw upload chunk accepted, in bytes (the web sends 8 MiB chunks).
 pub const MAX_UPLOAD_CHUNK_BYTES: usize = 16 * 1024 * 1024;
-/// Most pages of a PDF sent whole, and of each part.
-pub const PART_MAX_PAGES: u32 = 100;
-/// Most bytes of a PDF sent whole, and of each part (30 MiB).
-pub const PART_MAX_BYTES: u64 = 31_457_280;
 /// Longest stored message text in UTF-16 units.
 pub const MAX_MESSAGE_TEXT: usize = 200_000;
 /// Most citations kept per answer.
@@ -55,9 +51,17 @@ pub const MAX_FOLLOW_UPS: usize = 5;
 pub const MAX_FOLLOW_UP: usize = 120;
 /// Characters of the answer the follow-up call sees.
 pub const FOLLOW_UP_ANSWER_CHARS: usize = 2000;
-/// Desktop only: statute tool calls per question; after them the model must answer.
+/// Desktop only: law and case tool calls per question; later calls are refused.
 pub const MAX_TOOL_CALLS: usize = 3;
-/// Desktop only: longest `search_ph_laws` query in characters.
+/// Desktop only: document tool calls per question; later calls are refused.
+pub const MAX_DOC_CALLS: usize = 8;
+/// Desktop only: most pages one `read_document_pages` call returns.
+pub const DOC_PAGES_MAX: u32 = 20;
+/// Desktop only: most characters of page text one document tool call returns (one page always fits).
+pub const DOC_RESULT_CHARS: usize = 60_000;
+/// Desktop only: longest `document` tool argument in characters.
+pub const TOOL_DOCUMENT_MAX: usize = 10;
+/// Desktop only: longest search tool query in characters.
 pub const TOOL_QUERY_MAX: usize = 300;
 /// Desktop only: longest `law_number` tool argument in characters.
 pub const TOOL_LAW_NUMBER_MAX: usize = 40;
@@ -78,10 +82,6 @@ pub const MAX_PROCESSING_ATTEMPTS: u32 = 2;
 /// Desktop only: most past messages sent to the model (the web had this as env `MAX_HISTORY_TURNS`).
 pub const MAX_HISTORY_TURNS: usize = 20;
 
-/// Desktop-only (Phase 8): every Claude API key starts with this.
-pub const API_KEY_PREFIX: &str = "sk-ant-";
-/// Desktop-only (Phase 8): longest Claude API key accepted, in bytes.
-pub const MAX_API_KEY: usize = 256;
 /// Desktop-only (Phase 8): the lowest daily question limit a user may set.
 pub const MIN_DAILY_QUESTION_CAP: u32 = 1;
 /// Desktop-only (Phase 8): the highest daily question limit a user may set.

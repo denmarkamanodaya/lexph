@@ -3,7 +3,7 @@
 # and phase-8-lexph-byok.md §3): verifies the law index, the decisions index (Phase 7) and the e5
 # model against their lock files, checks THIRD_PARTY_NOTICES, builds the desktop web bundle, builds
 # the arm64 app and DMG with the bundled resources, verifies the ad-hoc signature, checks that the
-# binary holds no Claude API key (Phase 8: each user saves their own in Settings), and writes
+# binary holds no Claude API key (Phase 10: LexPH has none), and writes
 # desktop/dist/LexPH-<version>-arm64.dmg plus its .sha256.
 #
 # Usage: bash desktop/scripts/build-dmg.sh [--dry-run]

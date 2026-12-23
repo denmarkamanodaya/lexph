@@ -42,26 +42,23 @@ pub struct FeaturesDto {
     /// Decisions in the index; omitted when the index is unavailable or cannot count them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub case_count: Option<u64>,
-    /// A Claude API key is saved, so asking can work (Phase 8). False: the web gates Send and
-    /// opens Settings.
+    /// The user's Claude Code is ready, so asking can work (Phase 10). False: the app gates Send
+    /// and opens Settings.
     pub ai_ready: bool,
 }
 
-/// `get_key_status`, `set_api_key` and `remove_api_key` (Phase 8). Never carries the key.
+/// `get_claude_status` (Phase 10).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KeyStatusResponse {
-    /// A key is saved.
-    pub configured: bool,
-    /// The key's last 4 characters, or null when none is saved.
-    pub hint: Option<String>,
+pub struct ClaudeStatusResponse {
+    /// `ready`, `not_installed`, `not_signed_in`, `api_key` or `unavailable`.
+    pub status: String,
 }
 
-impl From<&lexph_core::usecases::keys::KeyStatus> for KeyStatusResponse {
-    fn from(s: &lexph_core::usecases::keys::KeyStatus) -> Self {
+impl From<lexph_core::ports::ClaudeStatus> for ClaudeStatusResponse {
+    fn from(status: lexph_core::ports::ClaudeStatus) -> Self {
         Self {
-            configured: s.configured,
-            hint: s.hint.clone(),
+            status: status.as_str().to_owned(),
         }
     }
 }

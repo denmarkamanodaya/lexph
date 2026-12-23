@@ -2,15 +2,16 @@
 #![allow(dead_code)] // each test file uses a different subset
 
 use lexph_core::domain::model_request::{
-    AnswerEnd, CitationSource, ModelEvent, RawSearchInput, ToolCall, ToolInput,
+    AnswerEnd, Passage, RawSearchInput, ToolAnswer, ToolInput,
 };
 use lexph_core::error::AppError;
 use lexph_core::model::Citation;
-use lexph_core::model::Usage;
 use lexph_core::ports::{AnswerSink, ChatStore, NeverCancelled, SearchKind};
 use lexph_core::usecases::ask::{AskOutcome, Question, ask};
 use lexph_testkit::builders::chat;
-use lexph_testkit::fakes::{CancelFlag, Script};
+use lexph_testkit::fakes::{
+    CancelFlag, MemoryCaseSearch, MemoryLawSearch, Script, ScriptedModel, Step,
+};
 use lexph_testkit::world::{ANSWER_USAGE, START_MS, World};
 
 pub const C: &str = "00000000000000c1";
@@ -68,66 +69,48 @@ pub fn run(w: &World, text: &str, sink: &mut Recorder<'_>) -> Result<AskOutcome,
     ask(&w.ask(), q(text), sink, &NeverCancelled)
 }
 
-pub fn page_citation(index: usize, start: u32) -> ModelEvent {
-    ModelEvent::Citation(CitationSource::Page {
-        document_index: index,
-        document_title: None,
-        start_page: start,
-        end_page_exclusive: start + 1,
-        cited_text: "held\r\nthat".into(),
-    })
+/// Text the model streams.
+pub fn say(text: &str) -> Step {
+    Step::Text(text.into())
 }
 
-pub fn script(events: Vec<ModelEvent>, stop: &str) -> Script {
+/// A script that plays `steps` and stops with `stop`.
+pub fn script(steps: Vec<Step>, stop: &str) -> Script {
     Script {
-        events,
+        steps,
         end: Ok(AnswerEnd {
             usage: ANSWER_USAGE,
             stop_reason: Some(stop.into()),
-            ..AnswerEnd::default()
         }),
     }
 }
-
-/// The usage of every scripted tool-loop turn.
-pub const TURN: Usage = Usage {
-    input: 10,
-    output: 5,
-    cache_read: 1,
-    cache_write: 2,
-};
 
 /// A `search_ph_laws` call.
-pub fn search_call(id: &str, query: &str) -> ToolCall {
-    let raw = RawSearchInput {
+pub fn search_laws(query: &str) -> Step {
+    Step::Call(ToolInput::SearchLaws(RawSearchInput {
         query: Some(query.into()),
         ..RawSearchInput::default()
-    };
-    ToolCall {
-        id: id.into(),
-        input: ToolInput::SearchLaws(raw),
+    }))
+}
+
+/// A world with both indexes installed, one chat, and a model that plays `steps`.
+pub fn world_playing(doc_ids: &[&str], steps: Vec<Step>) -> World {
+    let mut w = world_with_chat(doc_ids);
+    w.law = Some(MemoryLawSearch::sample());
+    w.cases = Some(MemoryCaseSearch::sample());
+    w.model = ScriptedModel::new(script(steps, "end_turn"));
+    w
+}
+
+/// The passages of a tool answer.
+pub fn passages(answer: &ToolAnswer) -> &[Passage] {
+    match answer {
+        ToolAnswer::Passages(p) => p,
+        other => panic!("passages, not {other:?}"),
     }
 }
 
-/// A turn that says `text`, then stops to make `calls`.
-pub fn tool_turn(text: &str, calls: Vec<ToolCall>) -> Script {
-    Script {
-        events: vec![ModelEvent::Text(text.into())],
-        end: Ok(AnswerEnd {
-            usage: TURN,
-            stop_reason: Some("tool_use".into()),
-            tool_calls: calls,
-            assistant_content_json: format!(
-                r#"[{{"type":"thinking","thinking":"","signature":"S"}},{{"type":"text","text":"{text}"}}]"#
-            ),
-        }),
-    }
-}
-
-/// A last turn that ends the answer.
-pub fn final_turn(events: Vec<ModelEvent>) -> Script {
-    Script {
-        events,
-        end: Ok(AnswerEnd::finished(TURN, "end_turn")),
-    }
+/// Whether a tool answer is an error that mentions `part`.
+pub fn is_error(answer: &ToolAnswer, part: &str) -> bool {
+    matches!(answer, ToolAnswer::Error(m) if m.contains(part))
 }

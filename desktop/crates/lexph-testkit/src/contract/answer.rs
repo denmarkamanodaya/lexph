@@ -1,52 +1,47 @@
 //! `AnswerModel` and `FollowUpSuggester` contracts.
 
 use super::assert_code;
-use crate::fakes::{CancelFlag, Script};
+use crate::fakes::{CancelFlag, Script, Step};
 use lexph_core::domain::model_request::{
-    AnswerEnd, CitationSource, ModelEvent, ModelRequest, ModelTurn, RawSearchInput, ToolCall,
-    ToolInput, TurnBlock,
+    AnswerEnd, ModelRequest, ModelTurn, Passage, RawSearchInput, ToolAnswer, ToolInput,
 };
-use lexph_core::error::ErrorCode;
+use lexph_core::error::{AppError, ErrorCode};
 use lexph_core::model::{Role, Usage};
-use lexph_core::ports::{AnswerModel, FollowUpSuggester, NeverCancelled};
+use lexph_core::ports::{AnswerHandler, AnswerModel, FollowUpSuggester, NeverCancelled};
 
-/// A small request with one document, as the ask use case builds it.
+/// A small request with the statute tools on, as the ask use case builds it.
 #[must_use]
 pub fn sample_request() -> ModelRequest {
-    let doc = TurnBlock::Doc {
-        file_id: "file_011ABC".into(),
-        title: "People v. Cruz".into(),
-        is_cache_breakpoint: true,
-    };
     ModelRequest {
         model: "claude-sonnet-5-5".into(),
-        max_tokens: 64,
         turns: vec![ModelTurn {
             role: Role::User,
-            blocks: vec![doc, TurnBlock::Text("q".into())],
+            text: "q".into(),
         }],
-        statutes_on: false,
+        docs: vec![],
+        statutes_on: true,
         cases_on: false,
-        tool_rounds: vec![],
-        tool_choice_none: false,
     }
 }
 
-/// The script every model in the contract must play back.
+/// The `search_ph_laws` call in [`sample_script`].
 #[must_use]
-pub fn sample_script(stop_reason: &str) -> Script {
-    let citation = CitationSource::Page {
-        document_index: 0,
-        document_title: Some("People v. Cruz".into()),
-        start_page: 3,
-        end_page_exclusive: 4,
-        cited_text: "The Court holds \u{2026}".into(),
-    };
+pub fn sample_call() -> ToolInput {
+    ToolInput::SearchLaws(RawSearchInput {
+        query: Some("battered woman syndrome".into()),
+        law_number: Some("RA 9262".into()),
+        ..RawSearchInput::default()
+    })
+}
+
+/// The script every model in the contract must play back: text, a tool call, more text.
+#[must_use]
+pub fn sample_script() -> Script {
     Script {
-        events: vec![
-            ModelEvent::Text("The Court ".into()),
-            ModelEvent::Citation(citation),
-            ModelEvent::Text("ruled.".into()),
+        steps: vec![
+            Step::Text("The Court ".into()),
+            Step::Call(sample_call()),
+            Step::Text("ruled [[S1]].".into()),
         ],
         end: Ok(AnswerEnd {
             usage: Usage {
@@ -55,112 +50,100 @@ pub fn sample_script(stop_reason: &str) -> Script {
                 cache_read: 0,
                 cache_write: 10_214,
             },
-            stop_reason: Some(stop_reason.into()),
-            ..AnswerEnd::default()
+            stop_reason: Some("end_turn".into()),
         }),
     }
 }
 
-/// Runs every `AnswerModel` promise. `make` builds a model that answers any request with the
-/// given script (the real adapter: a local server streaming it as SSE).
+/// Records what the model did and answers every call with one passage.
+#[derive(Debug, Default)]
+pub struct RecordingHandler {
+    /// Text and calls, in order.
+    pub seen: Vec<Step>,
+}
+
+impl AnswerHandler for RecordingHandler {
+    fn text(&mut self, piece: &str) {
+        if let Some(Step::Text(last)) = self.seen.last_mut() {
+            last.push_str(piece);
+        } else {
+            self.seen.push(Step::Text(piece.to_owned()));
+        }
+    }
+
+    fn call(&mut self, input: &ToolInput) -> ToolAnswer {
+        self.seen.push(Step::Call(input.clone()));
+        ToolAnswer::Passages(vec![Passage {
+            id: "S1".into(),
+            title: "RA 9262 \u{b7} Sec. 26".into(),
+            text: "SECTION 26.".into(),
+        }])
+    }
+}
+
+/// Runs every `AnswerModel` promise. `make` builds a model that plays the given script for any
+/// request (the real adapter: a stand-in `claude` that prints it).
 pub fn answer_model_contract<M: AnswerModel>(make: impl Fn(&Script) -> M) {
     plays_the_answer_in_order(&make);
-    keeps_a_max_tokens_stop(&make);
-    reports_the_tool_calls_of_a_tool_use_turn(&make);
+    passes_a_typed_failure_on(&make);
     refuses_when_already_cancelled(&make);
 }
 
-/// A turn that stops to call `search_ph_laws` once.
-#[must_use]
-pub fn tool_use_script() -> Script {
-    let call = ToolCall {
-        id: "toolu_01".into(),
-        input: ToolInput::SearchLaws(RawSearchInput {
-            query: Some("battered woman syndrome".into()),
-            law_number: Some("RA 9262".into()),
-            ..RawSearchInput::default()
-        }),
-    };
-    Script {
-        events: vec![ModelEvent::Text("Let me check.".into())],
-        end: Ok(AnswerEnd {
-            usage: Usage {
-                input: 40,
-                output: 30,
-                cache_read: 0,
-                cache_write: 0,
-            },
-            stop_reason: Some("tool_use".into()),
-            tool_calls: vec![call],
-            assistant_content_json: "[]".into(),
-        }),
+fn plays_the_answer_in_order<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
+    let script = sample_script();
+    let mut handler = RecordingHandler::default();
+
+    let end = make(&script).stream(&sample_request(), &mut handler, &NeverCancelled);
+
+    // An adapter may add a paragraph break between the text before and after a tool call.
+    let seen: Vec<Step> = handler.seen.into_iter().map(trimmed).collect();
+    assert_eq!(
+        seen,
+        script.steps.into_iter().map(trimmed).collect::<Vec<_>>()
+    );
+    assert_eq!(end, script.end);
+}
+
+fn trimmed(step: Step) -> Step {
+    match step {
+        Step::Text(text) => Step::Text(text.trim().to_owned()),
+        call @ Step::Call(_) => call,
     }
 }
 
-/// The parts of an end every adapter must report (the assistant JSON is adapter-specific).
-fn reported(end: &AnswerEnd) -> (Usage, Option<&str>, &[ToolCall]) {
-    (end.usage, end.stop_reason.as_deref(), &end.tool_calls)
-}
+fn passes_a_typed_failure_on<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
+    let script = Script {
+        steps: vec![Step::Text("Part".into())],
+        end: Err(AppError::new(ErrorCode::UpstreamUnavailable, "failed")),
+    };
+    let mut handler = RecordingHandler::default();
 
-fn reports_the_tool_calls_of_a_tool_use_turn<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
-    let script = tool_use_script();
+    let end = make(&script).stream(&sample_request(), &mut handler, &NeverCancelled);
 
-    let end = make(&script)
-        .stream(&sample_request(), &NeverCancelled, &mut |_| {})
-        .unwrap();
-
-    let want = script.end.as_ref().unwrap();
-    assert_eq!(reported(&end), reported(want));
-    assert!(
-        !end.assistant_content_json.is_empty(),
-        "a tool round needs the assistant content"
-    );
-}
-
-fn plays_the_answer_in_order<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
-    let script = sample_script("end_turn");
-    let mut seen = Vec::new();
-
-    let end = make(&script).stream(&sample_request(), &NeverCancelled, &mut |e| seen.push(e));
-
-    assert_eq!(seen, script.events);
-    assert_eq!(
-        reported(&end.unwrap()),
-        reported(script.end.as_ref().unwrap())
-    );
-}
-
-fn keeps_a_max_tokens_stop<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
-    let script = sample_script("max_tokens");
-
-    let end = make(&script)
-        .stream(&sample_request(), &NeverCancelled, &mut |_| {})
-        .unwrap();
-
-    assert_eq!(end.stop_reason.as_deref(), Some("max_tokens"));
+    assert_code(end, ErrorCode::UpstreamUnavailable);
+    assert_eq!(handler.seen, script.steps);
 }
 
 fn refuses_when_already_cancelled<M: AnswerModel>(make: &impl Fn(&Script) -> M) {
     let cancel = CancelFlag::default();
     cancel.cancel();
-    let mut seen = Vec::new();
+    let mut handler = RecordingHandler::default();
 
-    let end =
-        make(&sample_script("end_turn")).stream(&sample_request(), &cancel, &mut |e| seen.push(e));
+    let end = make(&sample_script()).stream(&sample_request(), &mut handler, &cancel);
 
     assert_code(end, ErrorCode::UpstreamUnavailable);
-    assert_eq!(seen, vec![]);
+    assert_eq!(handler.seen, vec![]);
 }
 
 /// What the follow-up model replies in one contract case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FollowUpReply {
-    /// A valid structured reply with these questions, ending `end_turn`.
+    /// A valid structured reply with these questions.
     Valid(Vec<String>),
-    /// The same questions, but the reply stopped at `max_tokens`.
-    CutOff(Vec<String>),
-    /// A reply whose text is not the schema's JSON.
+    /// A reply that is not the schema's JSON.
     Garbled,
+    /// The call fails.
+    Failed,
 }
 
 /// Runs every `FollowUpSuggester` promise. `make` builds a suggester whose model replies `reply`.
@@ -171,15 +154,11 @@ pub fn follow_up_suggester_contract<F: FollowUpSuggester>(make: impl Fn(FollowUp
     let questions = vec!["What is BWS?".to_owned(), "Is it a defense?".to_owned()];
 
     let valid = make(FollowUpReply::Valid(questions.clone())).suggest("q", "a");
-    let cut = make(FollowUpReply::CutOff(questions.clone())).suggest("q", "a");
     let garbled = make(FollowUpReply::Garbled).suggest("q", "a");
+    let failed = make(FollowUpReply::Failed).suggest("q", "a");
 
     assert_eq!(valid.questions, questions);
     assert!(valid.usage.is_some());
-    assert_eq!(
-        cut.questions,
-        Vec::<String>::new(),
-        "trusted only on end_turn"
-    );
     assert_eq!(garbled.questions, Vec::<String>::new());
+    assert_eq!(failed.questions, Vec::<String>::new());
 }

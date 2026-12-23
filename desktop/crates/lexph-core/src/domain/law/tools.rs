@@ -42,7 +42,10 @@ pub fn validate(input: &ToolInput) -> Result<LawToolRun, String> {
         ToolInput::GetLawArticle(raw) => validate_article(raw),
         ToolInput::Malformed(name) => Err(format!("the input of {name} does not match its schema")),
         ToolInput::Unknown(name) => Err(format!("there is no tool named {name}")),
-        ToolInput::SearchCases(_) | ToolInput::GetCase(_) => Err("not a statute tool".to_owned()),
+        ToolInput::SearchCases(_)
+        | ToolInput::GetCase(_)
+        | ToolInput::SearchDocument(_)
+        | ToolInput::ReadPages(_) => Err("not a statute tool".to_owned()),
     }
 }
 

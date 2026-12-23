@@ -6,6 +6,7 @@
 mod chats;
 mod docs;
 mod messages;
+mod pages;
 mod projects;
 mod schema;
 mod settings;

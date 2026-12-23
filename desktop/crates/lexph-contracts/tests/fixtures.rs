@@ -1,15 +1,16 @@
 //! Fixture parity: every desktop shape in `contracts/fixtures/` deserialises into its Rust type and
 //! serialises back to the same JSON (key-sorted), and the domain-to-wire conversions produce the
-//! fixture bytes. Fixtures of later phases (`anthropic-*`, `e5-*`) are listed and skipped here.
+//! fixture bytes. Fixtures of later phases (`claude-code-*`, `e5-*`) are listed and skipped here.
 
 // Test helpers outside #[test] fns: a failed setup must fail the test loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lexph_contracts::config::{DAILY_QUESTION_CAP, MAX_ATTACHED_DOCS, MODEL_IDS, MODEL_LABELS};
 use lexph_contracts::envelopes::{
-    ChatResponse, ChatWithMessagesResponse, ChatsPageResponse, ConfigResponse, DeletedResponse,
-    DocResponse, DocUploadResponse, DocsPageResponse, FeaturesDto, KeyStatusResponse, LinkResponse,
-    ProjectResponse, ProjectsResponse, SettingsResponse, UploadChunkResponse, UsageResponse,
+    ChatResponse, ChatWithMessagesResponse, ChatsPageResponse, ClaudeStatusResponse,
+    ConfigResponse, DeletedResponse, DocResponse, DocUploadResponse, DocsPageResponse, FeaturesDto,
+    LinkResponse, ProjectResponse, ProjectsResponse, SettingsResponse, UploadChunkResponse,
+    UsageResponse,
 };
 use lexph_contracts::error::ErrorDto;
 use lexph_contracts::shapes::{CitationDto, ModelOptionDto};
@@ -21,7 +22,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 /// Fixtures owned by other phases' tests (`law-`: lexph-law's smoke test, Phase 3).
-const FOREIGN_PREFIXES: [&str; 4] = ["anthropic-", "desktop-anthropic-", "e5-", "law-"];
+const FOREIGN_PREFIXES: [&str; 3] = ["claude-code-", "e5-", "law-"];
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/fixtures")
@@ -91,14 +92,10 @@ const SHAPES: &[Shape] = &[
     ),
     ("desktop-error-otp-locked.json", round_trip::<ErrorDto>),
     ("desktop-error-doc-not-found.json", round_trip::<ErrorDto>),
-    ("desktop-error-key-invalid.json", round_trip::<ErrorDto>),
+    ("desktop-error-plan-limit.json", round_trip::<ErrorDto>),
     (
-        "desktop-key-status-response.json",
-        round_trip::<KeyStatusResponse>,
-    ),
-    (
-        "desktop-key-status-none-response.json",
-        round_trip::<KeyStatusResponse>,
+        "desktop-claude-status-response.json",
+        round_trip::<ClaudeStatusResponse>,
     ),
     (
         "desktop-settings-response.json",
@@ -187,13 +184,13 @@ fn the_app_config_converts_to_the_config_fixture() {
 }
 
 #[test]
-fn a_key_status_converts_to_the_fixture_without_the_key() {
-    let status = lexph_core::usecases::keys::KeyStatus::of(Some("sk-ant-api03-secretAB12"));
+fn a_claude_status_converts_to_the_fixture() {
+    let status = lexph_core::ports::ClaudeStatus::NotSignedIn;
 
-    let wire = serde_json::to_value(KeyStatusResponse::from(&status)).unwrap();
+    let wire = serde_json::to_value(ClaudeStatusResponse::from(status)).unwrap();
 
     assert_eq!(
         canonical(&wire),
-        canonical(&load("desktop-key-status-response.json"))
+        canonical(&load("desktop-claude-status-response.json"))
     );
 }

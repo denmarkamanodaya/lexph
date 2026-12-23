@@ -253,11 +253,11 @@
    "question": "What are the grounds for annulment of marriage?",
    "targets": [
     {
-     "identifier": "Republic Act No. 386",
-     "label": "ART. 85"
+     "identifier": "Executive Order No. 209 (Family Code of the Philippines)",
+     "label": "ART. 45"
     }
    ],
-   "note": "The Family Code (EO 209) is not in the dataset; Civil Code Art. 85 is the closest provision it holds."
+   "note": "Family Code Art. 45 replaced Civil Code Art. 85, which was the target until the Family Code joined the dataset."
   },
   {
    "id": "C02",

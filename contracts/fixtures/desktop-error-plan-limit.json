@@ -1,0 +1,5 @@
+{
+  "code": "PLAN_LIMIT_REACHED",
+  "message": "the Claude plan has no usage left for now",
+  "retryAfter": 5400
+}

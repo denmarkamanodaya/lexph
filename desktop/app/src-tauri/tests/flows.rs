@@ -11,7 +11,7 @@ use lexph_app::commands::{chats, docs, projects, session, upload};
 use serde_json::{Value, json};
 use support::TestApp;
 
-/// A real two-page PDF (the lopdf splitter reads it during processing).
+/// A real two-page PDF (the text reader reads it during processing).
 fn pdf() -> Vec<u8> {
     lexph_testkit::pdf::make_pdf(2, |_| 0)
 }
@@ -164,7 +164,7 @@ fn reports_config_and_zero_usage_in_the_wire_shape() {
     let config = wire(&session::config(&app.core).unwrap());
     let usage = wire(&session::usage(&app.core).unwrap());
 
-    assert_eq!(config["model"], "claude-sonnet-5-5");
+    assert_eq!(config["model"], "claude-sonnet-5-6");
     assert_eq!(config["maxAttachedDocs"], 5);
     let zero = json!({"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0});
     assert_eq!(usage, json!({"today": zero, "total": zero}));

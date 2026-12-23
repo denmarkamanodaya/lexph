@@ -14,7 +14,8 @@ import { askDeleteChat } from './sidebar.js';
 import { buildSources, renderAnswerHtml, sourceCardHtml, sourcesText } from './citations.js';
 import { canSpeak, speak, stopSpeaking } from './speech.js';
 import { attachIds, renderComposer } from './composer.js';
-import { isKeyError } from './settings-flow.js';
+import { isConnectionError } from './settings-flow.js';
+import { searchLabel } from './search-label.js';
 
 const modelLabel = (id) => state.models.find((m) => m.id === id)?.label ?? id;
 let streamingEl = null; // the turn whose answer is still streaming
@@ -70,15 +71,11 @@ function followUpsHtml(list = []) {
   return `<h3 class="fu-label">Related</h3><ul class="fu-list">${list.map((f) => `<li><button type="button" class="fu" data-followup="${esc(f)}">${icon('corner-down-right')}<span>${esc(f)}</span>${icon('plus', 'fu-plus')}</button></li>`).join('')}</ul>`;
 }
 
-/**
- * Activity lines from the live `search` events (not persisted): "Searched PH laws: “q” → 8 articles",
- * or "Searched SC decisions: “q” → 5 decisions" when `kind` is "case" (absent or "law" means laws).
- */
+/** Activity lines from the live `search` events (not persisted); wording in ui/search-label.js. */
 function searchLineHtml(searches = []) {
   return searches.map((s) => {
-    const n = Number(s?.count) || 0;
-    const [what, unit] = s?.kind === 'case' ? ['SC decisions', 'decision'] : ['PH laws', 'article'];
-    return `<p>${icon(s?.kind === 'case' ? 'gavel' : 'search')}<span>Searched ${what}: “${esc(String(s?.query ?? '').slice(0, 200))}” → ${n} ${unit}${n === 1 ? '' : 's'}</span></p>`;
+    const label = searchLabel(s);
+    return `<p>${icon(label.icon)}<span>${esc(label.text)}</span></p>`;
   }).join('');
 }
 
@@ -184,11 +181,11 @@ function endTurn({ chat, el }, a) {
   renderUsage().catch(handleError);
 }
 
-/** The error line of a failed turn, offering Settings for a key error and a search-only retry. */
+/** The error line of a failed turn, offering Settings for a connection error and a search-only retry. */
 function failureHtml(err, retryable) {
   let html = `\n\n<span class="error">Error: ${esc(messageFor(err))}</span>`;
-  if (isKeyError(err)) html += ' <button type="button" class="link-btn" data-open-settings>Open Settings</button>';
-  if (retryable && state.features?.statutes) html += ' <button type="button" class="link-btn" data-search-instead>Search laws instead (no credits)</button>';
+  if (isConnectionError(err)) html += ' <button type="button" class="link-btn" data-open-settings>Open Settings</button>';
+  if (retryable && state.features?.statutes) html += ' <button type="button" class="link-btn" data-search-instead>Search laws instead (no Claude usage)</button>';
   return html;
 }
 
@@ -217,8 +214,8 @@ export async function ask(text) {
     a = { ...done.message, searches: a.searches }; // persisted message is the source of truth; searches are live-only
   } catch (err) {
     a.text += failureHtml(err, true);
-    if (isKeyError(err)) {
-      state.features = { ...state.features, aiReady: false }; // the key is gone or rejected: gate Send until it works
+    if (isConnectionError(err)) {
+      state.features = { ...state.features, aiReady: false }; // Claude is not connected: gate Send until it is
       renderComposer();
     }
     if (err?.code === 'CHAT_NOT_FOUND') refreshThreads().catch(handleError);
@@ -230,7 +227,7 @@ export async function ask(text) {
 
 /**
  * Search-only turn (phase 9): the laws and decisions on this Mac that match, as cited cards, with
- * no Claude key and no AI summary. The shell stores the question and the result list.
+ * no Claude connection and no AI summary. The shell stores the question and the result list.
  * @param text - The question, 1..8000 chars.
  */
 export async function search(text) {

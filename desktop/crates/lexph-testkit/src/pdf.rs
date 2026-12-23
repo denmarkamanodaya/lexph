@@ -1,4 +1,4 @@
-//! Real PDFs made with lopdf, for the splitter's contract and integration tests (no binary
+//! Real PDFs made with lopdf, for the text reader's contract and the app tests (no binary
 //! fixtures). Page `p` shows "PAGE p" and can carry incompressible filler to make it heavy.
 
 use lopdf::content::{Content, Operation};
@@ -71,13 +71,4 @@ pub fn make_pdf_with_text(
     let mut out = Vec::new();
     doc.save_to(&mut out).unwrap();
     out
-}
-
-/// The text of page 1 of `pdf` (to check which pages a part kept).
-///
-/// # Panics
-/// When `pdf` is not readable.
-#[must_use]
-pub fn first_page_text(pdf: &[u8]) -> String {
-    Document::load_mem(pdf).unwrap().extract_text(&[1]).unwrap()
 }

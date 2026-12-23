@@ -1,5 +1,8 @@
 # LexPH Desktop plan
 
+> **Superseded in part (2026-12-23).** The Claude API key, `AnthropicModel`, the Files API and the PDF splitter
+> below are gone. Answers run on the user's own Claude Code: [phases/phase-10-claude-subscription.md](phases/phase-10-claude-subscription.md).
+
 Status: approved by the owner 2026-11-12. Build steps: [`phases/`](phases/README.md).
 Branch base: `feat/app-dk-rebuild` (PR #1). The desktop work needs the rebuilt `web/` UI, so it
 stacks on that branch until PR #1 merges.

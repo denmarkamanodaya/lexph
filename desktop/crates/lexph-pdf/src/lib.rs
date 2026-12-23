@@ -1,16 +1,14 @@
-//! `LopdfSplitter`: the `PdfSplitter` port on lopdf (docs/desktop/phases/phase-2-ask-flow.md §1).
-//! The part rules (100 pages, 30 MiB, halving, 200 parts) are core's
-//! (`lexph_core::domain::parts`, `usecases::processing`); this adapter only counts pages and
-//! writes a copy of a PDF that keeps one page range.
+//! `LopdfTextReader`: the `PdfTextReader` port on lopdf
+//! (docs/desktop/phases/phase-10-claude-subscription.md §4). A page whose text cannot be read comes
+//! back blank, so one bad page never costs the whole document.
 
-use lexph_core::domain::parts::PageRange;
 use lexph_core::error::{AppError, AppResult, ErrorCode};
-use lexph_core::ports::PdfSplitter;
+use lexph_core::ports::PdfTextReader;
 use lopdf::Document;
 
-/// Reads and cuts PDFs with lopdf.
+/// Reads PDF text with lopdf.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct LopdfSplitter;
+pub struct LopdfTextReader;
 
 fn invalid(message: &str) -> AppError {
     AppError::new(ErrorCode::UploadInvalid, message)
@@ -28,30 +26,12 @@ fn load(pdf: &[u8]) -> AppResult<Document> {
     Ok(doc)
 }
 
-fn page_total(doc: &Document) -> u32 {
-    u32::try_from(doc.get_pages().len()).unwrap_or(u32::MAX)
-}
-
-impl PdfSplitter for LopdfSplitter {
-    fn page_count(&self, pdf: &[u8]) -> AppResult<u32> {
-        Ok(page_total(&load(pdf)?))
-    }
-
-    fn extract(&self, pdf: &[u8], range: PageRange) -> AppResult<Vec<u8>> {
-        let mut doc = load(pdf)?;
-        let total = page_total(&doc);
-        if range.start_page == 0 || range.is_empty() || range.end_page > total {
-            return Err(invalid("the page range is outside the PDF"));
-        }
-        let drop: Vec<u32> = (1..=total)
-            .filter(|p| *p < range.start_page || *p > range.end_page)
-            .collect();
-        doc.delete_pages(&drop);
-        doc.prune_objects();
-        let mut out = Vec::new();
-        doc.save_to(&mut out).map_err(|e| {
-            AppError::new(ErrorCode::Internal, format!("could not write a part: {e}"))
-        })?;
-        Ok(out)
+impl PdfTextReader for LopdfTextReader {
+    fn page_texts(&self, pdf: &[u8]) -> AppResult<Vec<String>> {
+        let doc = load(pdf)?;
+        // Recovery: a page lopdf cannot decode is stored blank; the model is then told that the
+        // page has no readable text.
+        let text = |page: &u32| doc.extract_text(&[*page]).unwrap_or_default();
+        Ok(doc.get_pages().keys().map(text).collect())
     }
 }

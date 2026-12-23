@@ -1,7 +1,7 @@
 //! Ports of the ask flow: the answer model, the follow-up suggester, cancellation and the sink the
 //! use case streams into (docs/desktop/phases/phase-2-ask-flow.md §2–§3).
 
-use crate::domain::model_request::{AnswerEnd, FollowUps, ModelEvent, ModelRequest};
+use crate::domain::model_request::{AnswerEnd, FollowUps, ModelRequest, ToolAnswer, ToolInput};
 use crate::error::AppResult;
 use crate::model::Citation;
 
@@ -12,6 +12,8 @@ pub enum SearchKind {
     Law,
     /// The Supreme Court decisions index (`search_ph_cases`).
     Case,
+    /// An attached document (`search_document`).
+    Doc,
 }
 
 impl SearchKind {
@@ -21,6 +23,7 @@ impl SearchKind {
         match self {
             Self::Law => "law",
             Self::Case => "case",
+            Self::Doc => "doc",
         }
     }
 }
@@ -41,18 +44,29 @@ impl CancelSignal for NeverCancelled {
     }
 }
 
-/// Streams one answer.
+/// What the answer model calls back into while it answers.
+pub trait AnswerHandler {
+    /// The next piece of answer text, with its passage marks (`domain::passage_ids`).
+    fn text(&mut self, piece: &str);
+    /// Runs one tool call and returns what goes back to the model. Never fails: a refused or
+    /// failed call is a [`ToolAnswer::Error`].
+    fn call(&mut self, input: &ToolInput) -> ToolAnswer;
+}
+
+/// Streams one answer, running its own tool loop.
 pub trait AnswerModel: Send + Sync {
-    /// Sends `request` and calls `on_event` for every text piece and citation, in order. Stops
-    /// soon after `cancel` fires; events already delivered stay delivered.
+    /// Sends `request`, and calls `handler` for every text piece and tool call, in order. Stops
+    /// soon after `cancel` fires; pieces already delivered stay delivered.
     ///
     /// # Errors
-    /// `UPSTREAM_UNAVAILABLE` for any failure of the call, the stream or a cancel.
+    /// `PLAN_LIMIT_REACHED` (with the wait when known) when the plan has no usage left;
+    /// `CLAUDE_NOT_INSTALLED` or `CLAUDE_KEY_LOGIN` when Claude Code cannot be used;
+    /// `UPSTREAM_UNAVAILABLE` for any other failure, a timeout or a cancel.
     fn stream(
         &self,
         request: &ModelRequest,
+        handler: &mut dyn AnswerHandler,
         cancel: &dyn CancelSignal,
-        on_event: &mut dyn FnMut(ModelEvent),
     ) -> AppResult<AnswerEnd>;
 }
 
@@ -75,7 +89,7 @@ pub trait AnswerSink {
     fn citation(&mut self, citation: &Citation);
     /// The suggested follow-up questions, sent once after the answer.
     fn follow_ups(&mut self, questions: &[String]);
-    /// A statute or case search ran: its query, how many results it returned and which index
+    /// A law, case or document search ran: its query, how many results it returned and which index
     /// (display only).
     fn search(&mut self, query: &str, count: usize, kind: SearchKind);
 }
