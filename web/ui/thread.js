@@ -82,8 +82,7 @@ function searchLineHtml(searches = []) {
 function turnEl(q) {
   const el = document.createElement('section');
   el.className = 'turn';
-  el.innerHTML = `<div class="q-row"><div class="q-bubble">${esc(q.text)}</div></div>
-    <div class="turn-grid"><div class="turn-main"><div class="meta-line"></div><div class="search-line"></div><div class="answer"></div><div class="actions"></div><div class="followups"></div></div>
+  el.innerHTML = `<div class="turn-grid"><div class="turn-main"><div class="q-row"><div class="q-bubble">${esc(q.text)}</div></div><div class="meta-line"></div><div class="search-line"></div><div class="answer"></div><div class="actions"></div><div class="followups"></div></div>
     <aside class="turn-sources" aria-label="Sources for this answer"></aside></div>`;
   el.qText = q.text;
   return el;
@@ -99,7 +98,6 @@ function fillAnswer(el, a, final) {
   $('.answer', el).innerHTML = a.text ? renderAnswerHtml(a.text, a.citations) : '';
   $('.answer', el).classList.toggle('cursor', !final);
   $('.turn-sources', el).innerHTML = sourcesPanelHtml(sources);
-  $('.turn-grid', el).classList.toggle('no-sources', !sources.length);
   $('.actions', el).innerHTML = final ? actionsHtml(a, sources) : '';
   $('.followups', el).innerHTML = final ? followUpsHtml(a.followUps) : '';
 }
