@@ -12,7 +12,7 @@ use lexph_app::scheme::{reply, response, scheme_path};
 use support::TestApp;
 use tauri::http::{StatusCode, Uri, header};
 
-/// A real one-page PDF (the lopdf splitter reads it during processing).
+/// A real one-page PDF (the text reader reads it during processing).
 fn pdf() -> Vec<u8> {
     lexph_testkit::pdf::make_pdf(1, |_| 0)
 }

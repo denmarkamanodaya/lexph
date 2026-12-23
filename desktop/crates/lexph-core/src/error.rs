@@ -1,6 +1,6 @@
 //! The one error-code list and the typed error every port and use case returns.
-//! The retired TS backend's `ERROR_CODES` in their original order, then the desktop-only key codes
-//! of Phase 8. This file is the one source since that backend was removed (2026-12-05).
+//! The retired TS backend's `ERROR_CODES` in their original order, then the desktop-only Claude
+//! connection codes of Phase 10. This file is the one source since that backend was removed (2026-12-05).
 
 use std::fmt;
 
@@ -37,15 +37,19 @@ pub enum ErrorCode {
     VersionConflict,
     /// Anything else.
     Internal,
-    /// No Claude API key is saved (Phase 8, bring-your-own key).
-    KeyMissing,
-    /// The Claude API key is malformed, or Anthropic rejected it (HTTP 401).
-    KeyInvalid,
+    /// Claude Code is not installed on this Mac (Phase 10).
+    ClaudeNotInstalled,
+    /// Claude Code has no signed-in Claude account.
+    ClaudeNotSignedIn,
+    /// Claude Code is signed in with an API key, which `LexPH` refuses to use.
+    ClaudeKeyLogin,
+    /// The user's Claude plan has no usage left for now.
+    PlanLimitReached,
 }
 
 impl ErrorCode {
-    /// Every code: the backend's `ERROR_CODES` in order, then the key codes.
-    pub const ALL: [Self; 17] = [
+    /// Every code: the backend's `ERROR_CODES` in order, then the Claude connection codes.
+    pub const ALL: [Self; 19] = [
         Self::ValidationFailed,
         Self::OtpInvalid,
         Self::OtpReplayed,
@@ -61,8 +65,10 @@ impl ErrorCode {
         Self::UpstreamUnavailable,
         Self::VersionConflict,
         Self::Internal,
-        Self::KeyMissing,
-        Self::KeyInvalid,
+        Self::ClaudeNotInstalled,
+        Self::ClaudeNotSignedIn,
+        Self::ClaudeKeyLogin,
+        Self::PlanLimitReached,
     ];
 
     /// The `UPPER_SNAKE` name callers switch on.
@@ -84,8 +90,10 @@ impl ErrorCode {
             Self::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             Self::VersionConflict => "VERSION_CONFLICT",
             Self::Internal => "INTERNAL",
-            Self::KeyMissing => "KEY_MISSING",
-            Self::KeyInvalid => "KEY_INVALID",
+            Self::ClaudeNotInstalled => "CLAUDE_NOT_INSTALLED",
+            Self::ClaudeNotSignedIn => "CLAUDE_NOT_SIGNED_IN",
+            Self::ClaudeKeyLogin => "CLAUDE_KEY_LOGIN",
+            Self::PlanLimitReached => "PLAN_LIMIT_REACHED",
         }
     }
 }

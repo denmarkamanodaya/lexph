@@ -9,16 +9,16 @@ mod support;
 
 use lexph_app::commands::upload::RawChunk;
 use lexph_app::commands::{ask, chats, docs, upload};
-use lexph_core::domain::model_request::{AnswerEnd, CitationSource, FollowUps, ModelEvent};
+use lexph_core::domain::model_request::{AnswerEnd, FollowUps, RawReadPagesInput, ToolInput};
 use lexph_core::error::{AppError, ErrorCode};
-use lexph_testkit::fakes::Script;
+use lexph_testkit::fakes::{Script, Step};
 use lexph_testkit::world::ANSWER_USAGE;
 use serde_json::{Value, json};
 use support::TestApp;
 
 /// Uploads, confirms and processes a 3-page PDF; returns its id.
 fn ready_doc(app: &TestApp) -> String {
-    let pdf = lexph_testkit::pdf::make_pdf(3, |_| 0);
+    let pdf = lexph_testkit::pdf::make_pdf_with_text(3, |_| 0, |p| format!("Page {p}. Held."));
     let id = docs::create(&app.core, "People v. Cruz.pdf", pdf.len() as u64)
         .unwrap()
         .doc
@@ -52,13 +52,12 @@ fn ask_events(app: &TestApp, chat_id: &str, text: &str) -> (Vec<Value>, Result<(
     (events, result.map_err(|e| serde_json::to_value(e).unwrap()))
 }
 
-fn answering(events: Vec<ModelEvent>, stop: &str, follow_ups: Vec<String>) -> TestApp {
+fn answering(steps: Vec<Step>, stop: &str, follow_ups: Vec<String>) -> TestApp {
     let script = Script {
-        events,
+        steps,
         end: Ok(AnswerEnd {
             usage: ANSWER_USAGE,
             stop_reason: Some(stop.into()),
-            ..AnswerEnd::default()
         }),
     };
     TestApp::answering(
@@ -70,18 +69,16 @@ fn answering(events: Vec<ModelEvent>, stop: &str, follow_ups: Vec<String>) -> Te
     )
 }
 
-/// An app with one ready doc whose model answers "Held [1]" citing page 2 and suggests "Why?";
-/// returns the app, the doc id and the events of one ask.
+/// An app with one ready doc whose model reads page 2, answers "Held [1]" citing it and suggests
+/// "Why?"; returns the app, the doc id and the events of one ask.
 fn cited_answer() -> (TestApp, String, Vec<Value>) {
-    let citation = ModelEvent::Citation(CitationSource::Page {
-        document_index: 0,
-        document_title: None,
-        start_page: 2,
-        end_page_exclusive: 3,
-        cited_text: "held".into(),
+    let read = ToolInput::ReadPages(RawReadPagesInput {
+        document: Some("D1".into()),
+        from_page: Some(2),
+        to_page: Some(2),
     });
-    let events = vec![ModelEvent::Text("Held".into()), citation];
-    let app = answering(events, "end_turn", vec!["Why?".into()]);
+    let steps = vec![Step::Call(read), Step::Text("Held [[S1]]".into())];
+    let app = answering(steps, "end_turn", vec!["Why?".into()]);
     let doc = ready_doc(&app);
     let chat = new_chat(&app, std::slice::from_ref(&doc));
     let (events, result) = ask_events(&app, &chat, "What was held?");
@@ -91,7 +88,7 @@ fn cited_answer() -> (TestApp, String, Vec<Value>) {
 
 #[test]
 fn streams_text_citation_followups_then_done_last() {
-    let (app, doc, events) = cited_answer();
+    let (_app, doc, events) = cited_answer();
 
     let names: Vec<&str> = events
         .iter()
@@ -110,11 +107,6 @@ fn streams_text_citation_followups_then_done_last() {
     );
     let follow_ups = json!({ "event": "followups", "data": { "followUps": ["Why?"] } });
     assert_eq!(events[2], follow_ups);
-    assert_eq!(
-        app.remote.stored().len(),
-        1,
-        "the doc was uploaded to the Files API once"
-    );
 }
 
 #[test]
@@ -142,7 +134,7 @@ fn a_pre_stream_failure_rejects_the_command_with_no_events() {
 fn a_failure_after_the_stream_opened_is_an_error_event_last() {
     let failure = AppError::new(ErrorCode::UpstreamUnavailable, "overloaded");
     let script = Script {
-        events: vec![ModelEvent::Text("Part".into())],
+        steps: vec![Step::Text("Part".into())],
         end: Err(failure),
     };
     let app = TestApp::answering(script, FollowUps::default());
@@ -163,10 +155,7 @@ fn a_failure_after_the_stream_opened_is_an_error_event_last() {
 #[test]
 fn cancel_stops_the_events_and_stores_the_partial_answer() {
     let app = answering(
-        vec![
-            ModelEvent::Text("Partial".into()),
-            ModelEvent::Text(" more".into()),
-        ],
+        vec![Step::Text("Partial".into()), Step::Text(" more".into())],
         "end_turn",
         vec![],
     );
@@ -198,7 +187,7 @@ fn cancel_stops_the_events_and_stores_the_partial_answer() {
 #[test]
 fn a_closed_channel_cancels_the_ask() {
     let app = answering(
-        vec![ModelEvent::Text("a".into()), ModelEvent::Text("b".into())],
+        vec![Step::Text("a".into()), Step::Text("b".into())],
         "end_turn",
         vec![],
     );

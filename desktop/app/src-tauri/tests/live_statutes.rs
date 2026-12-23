@@ -1,5 +1,5 @@
-//! Live statute-tool check (phase-4 exit), IGNORED by default: it calls the real Claude API (Sonnet
-//! 5.5) with the key from `LEXPH_LIVE_KEY` (read at run time) and searches the real law index
+//! Live statute-tool check (phase-4 exit), IGNORED by default: it asks Sonnet 5.5 on
+//! this Mac's signed-in Claude Code and searches the real law index
 //! (`LEXPH_PHLAWS_DB`, `LEXPH_E5_MODEL_DIR`). Run by hand:
 //! `cargo test -p lexph-app --test live_statutes -- --ignored`, with `LEXPH_LIVE_REPORT`
 //! naming the JSON report file. Two questions: statutes only, then with a decision PDF attached.
@@ -15,17 +15,6 @@ use lexph_app::composition::Composition;
 use lexph_app::law::{LawPaths, open_law_index};
 use serde_json::{Value, json};
 
-/// The real composition on `dir` with the Claude key given at run time (`LEXPH_LIVE_KEY`),
-/// kept in memory instead of the Keychain.
-fn live_composition(dir: &std::path::Path) -> Composition {
-    let key = std::env::var("LEXPH_LIVE_KEY").expect("LEXPH_LIVE_KEY");
-    let ai =
-        lexph_app::ai::AiPorts::anthropic(lexph_anthropic::SharedKey::from(key.as_str())).unwrap();
-    let secrets = Box::new(lexph_testkit::fakes::MemorySecretStore::holding(&key));
-    let clock = Box::new(lexph_adapters::system::SystemClock);
-    Composition::with_ports(dir, clock, ai, secrets).unwrap()
-}
-
 const QUESTION: &str = "Under RA 9262, is battered woman syndrome a defense? Cite the section.";
 
 fn page_text(p: u32) -> String {
@@ -37,7 +26,7 @@ fn page_text(p: u32) -> String {
 }
 
 fn open_app(dir: &std::path::Path) -> Composition {
-    let core = live_composition(dir);
+    let core = support::live_composition(dir, env!("CARGO_BIN_EXE_lexph"));
     let paths = LawPaths::resolve(dir, |k| std::env::var_os(k));
     core.install_law(open_law_index(&paths).unwrap());
     core
@@ -107,7 +96,7 @@ fn kinds(report: &Value) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "calls the real Claude API (costs money) and needs desktop/data; run by hand"]
+#[ignore = "uses this Mac's Claude plan and needs desktop/data; run by hand"]
 fn statute_search_cites_ra_9262_sec_26_alone_and_alongside_a_pdf() {
     let dir = tempfile::tempdir().unwrap();
     let core = open_app(dir.path());

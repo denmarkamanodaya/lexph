@@ -1,5 +1,5 @@
 //! The eval's pure checks (run in CI): sentence splitting, the uncited statutory claim rule,
-//! target scoring, the doc page check, cost and the summary bars. The eval itself is
+//! target scoring, the doc page check and the summary bars. The eval itself is
 //! `tests/eval.rs` (ignored).
 
 // Test helpers outside #[test] fns: a failed setup must fail the test loudly.
@@ -10,8 +10,7 @@ mod eval_support;
 use eval_support::claims::{Cite, names_a_law, sentences, uncited_statutory_sentences};
 use eval_support::questions::{Question, Target, load};
 use eval_support::recorder::LawCall;
-use eval_support::score::{SONNET, cost, doc_page_cited, summary, target_hits};
-use lexph_core::model::Usage;
+use eval_support::score::{doc_page_cited, summary, target_hits};
 use serde_json::json;
 
 #[test]
@@ -204,30 +203,19 @@ fn the_doc_page_check_reads_page_ranges() {
 }
 
 #[test]
-fn cost_uses_the_per_million_prices() {
-    let usage = Usage {
-        input: 1_000_000,
-        output: 100_000,
-        cache_read: 0,
-        cache_write: 400_000,
-    };
-    assert!((cost(&usage, SONNET) - (2.0 + 1.0 + 1.0)).abs() < 1e-9);
-}
-
-#[test]
-fn the_summary_applies_the_three_bars() {
-    let row = |kind: &str, hit: bool, cost: f64| json!({ "id": "x", "kind": kind, "language": "en", "hit": hit, "uncited": [], "costUsd": cost, "error": null });
-    let mut rows: Vec<_> = (0..9).map(|_| row("lookup", true, 0.04)).collect();
-    rows.push(row("lookup", false, 0.04));
+fn the_summary_applies_both_bars() {
+    let row = |kind: &str, hit: bool| json!({ "id": "x", "kind": kind, "language": "en", "hit": hit, "uncited": [], "error": null });
+    let mut rows: Vec<_> = (0..9).map(|_| row("lookup", true)).collect();
+    rows.push(row("lookup", false));
 
     let s = summary(&rows);
 
     assert_eq!(
         s["bars"],
-        json!({ "lookupsAtLeast90Percent": true, "zeroUncitedClaims": true, "avgStatuteCostAtMost5Cents": true })
+        json!({ "lookupsAtLeast90Percent": true, "zeroUncitedClaims": true })
     );
-    rows.push(row("concept", true, 0.5));
-    assert_eq!(summary(&rows)["bars"]["avgStatuteCostAtMost5Cents"], false);
+    rows.push(row("lookup", false));
+    assert_eq!(summary(&rows)["bars"]["lookupsAtLeast90Percent"], false);
 }
 
 #[test]

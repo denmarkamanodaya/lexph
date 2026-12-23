@@ -4,17 +4,20 @@
 
 mod answer;
 mod case;
-mod keys;
+mod connection;
 mod law;
 mod processing;
+mod settings;
 
 pub use answer::{
-    AnswerModel, AnswerSink, CancelSignal, FollowUpSuggester, NeverCancelled, SearchKind,
+    AnswerHandler, AnswerModel, AnswerSink, CancelSignal, FollowUpSuggester, NeverCancelled,
+    SearchKind,
 };
 pub use case::CaseSearch;
-pub use keys::{KeyVerifier, SecretStore, SettingsStore};
+pub use connection::{ClaudeConnection, ClaudeStatus};
 pub use law::LawSearch;
-pub use processing::{Logger, PdfSplitter, RemoteFiles};
+pub use processing::{Logger, PageStore, PdfTextReader};
+pub use settings::SettingsStore;
 
 use crate::error::AppResult;
 use crate::model::{
@@ -50,10 +53,8 @@ pub struct DocPatch {
     pub status: Option<DocStatus>,
     /// Page count, once known.
     pub page_count: Option<u32>,
-    /// Parts, once split.
+    /// Parts (documents split before Phase 10).
     pub parts: Option<Vec<DocPart>>,
-    /// Files API id of the whole PDF, once uploaded.
-    pub file_id: Option<String>,
     /// Processing runs started so far.
     pub processing_attempts: Option<u32>,
 }
@@ -72,9 +73,6 @@ impl DocPatch {
         }
         if let Some(parts) = &self.parts {
             doc.parts.clone_from(parts);
-        }
-        if self.file_id.is_some() {
-            doc.file_id.clone_from(&self.file_id);
         }
         if let Some(attempts) = self.processing_attempts {
             doc.processing_attempts = attempts;

@@ -66,7 +66,7 @@ impl AnswerSink for ChannelSink<'_> {
 /// Answers one question, sending its events through `emit`.
 ///
 /// # Errors
-/// Before the stream opens: `VALIDATION_FAILED`, `CHAT_NOT_FOUND`,
+/// Before the stream opens: `VALIDATION_FAILED`, `CHAT_NOT_FOUND`, `CLAUDE_*`,
 /// `DAILY_CAP_REACHED`, `DOC_NOT_FOUND`. After it, failures are `error` events, not errors.
 pub fn ask_now(
     app: &Composition,

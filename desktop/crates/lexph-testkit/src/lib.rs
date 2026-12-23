@@ -7,6 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod builders;
+pub mod claude;
 pub mod contract;
 pub mod fakes;
 pub mod pdf;

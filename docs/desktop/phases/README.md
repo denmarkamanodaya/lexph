@@ -13,6 +13,7 @@ new crates (candle, tokenizers, lopdf, parquet). The design and the reasons behi
 | 4 | [phase-4-statute-tools.md](phase-4-statute-tools.md) | 1 | `feat/desktop-statutes` | One answer cites a PDF page and RA 9262 Sec. 5 |
 | 5 | [phase-5-eval-package.md](phase-5-eval-package.md) | 1 | `feat/desktop-package` | Eval passes; the DMG installs on a clean account |
 | 6 | [phase-6-retire-aws.md](phase-6-retire-aws.md) | 0.5 | `chore/retire-aws` | AWS destroyed, with a yes for each apply |
+| 10 | [phase-10-claude-subscription.md](phase-10-claude-subscription.md) | 1 | `feat/desktop-claude-subscription` | Answers run on the user's own Claude plan, with no API key |
 
 ## Spike results
 
@@ -37,9 +38,7 @@ Phase 0 fills this table. If a spike says no, change the plan before Phase 1.
 - **Dependencies.** Add only the crates named in `../plan.md`. Pin exact versions (`=x.y.z`). Check
   that each release is at least 7 days old. Record the version and the date checked in a comment
   in `desktop/Cargo.toml`.
-- **Secrets.** Secrets come from the env at build time only (`LEXPH_ANTHROPIC_KEY`,
-  `LEXPH_TOTP_SECRET`). Never in git, fixtures, logs or test output. Tests use a fake key and
-  the RFC 6238 test secret.
+- **Secrets.** LexPH has none (D-28): no API key, token or password, in the build or at run time.
 - **Seams.** Trace every hop before saying it works: web call → `invoke` payload → command →
   use case → adapter → storage → read back. Assert the outgoing payloads in tests.
 - **The contract stays the source.** If a shape changes, update [`../../contract.md`](../../contract.md)
@@ -68,3 +67,10 @@ Phase 0 fills this table. If a spike says no, change the plan before Phase 1.
 | D-22 | Phase 7 shipped as DMG 2026-11-13 09:26 (1.4 GB, sha256 cea58985…): 58,095 laws (10,870 RAs + OmniCorpus codes, statutes, issuances, treaties, records), 31,180 SC decisions (631,695 passages). Live check passed (US\$0.03). Raw-Taglish retrieval 0/5 accepted (Claude writes English queries). 6 case titles keep a stray character (title cut). phlaws.prev.db kept locally until the owner verifies | Lead decision under D-21 |
 | D-23 | Owner approved Phase 8 (2026-11-13): rename to LexPH (bundle id ph.lexph.desktop, data migrated), each user enters their own Claude key in Settings, stored in the macOS Keychain (security-framework 3.7.0 approved), no baked key, no notarisation, shared privately. Plan: phase-8-lexph-byok.md | Owner ruling |
 | D-27 | Search-only mode (phase 9, 2026-12-02): with no working Claude key (owner out of API credits), Send runs `search_offline` and returns the matching law provisions and SC decisions as cited cards, with no AI summary. A Search only pill lets a user with a key choose it too. A failed answer offers "Search laws instead". Results are stored as a normal turn. No new error code: a credit-exhausted 400 stays `UPSTREAM_REJECTED`. Plan: phase-9-search-only.md | Owner request |
+| D-28 | No API key (2026-12-23): answers run on each user's own installed and signed-in Claude Code. The key store, the key screens and the Anthropic API client are removed. Supersedes D-4, D-11 and the key half of D-23. Plan: phase-10-claude-subscription.md | Owner ruling |
+| D-29 | LexPH stays a Mac desktop app. No website, phone app or phone-friendly layout | Owner ruling 2026-12-23 |
+| D-30 | Passages carry ids and Claude cites them as `[[S3]]`; LexPH draws the cards. A card shows the retrieved passage, not the exact sentence used | The API's own citations are not available through Claude Code |
+| D-31 | PDFs are read on the Mac and only the needed pages are sent. Scanned PDFs are refused in plain words until OCR is chosen | Phase 10 §4 |
+| D-32 | No public release on this engine before Anthropic answers in writing | Phase 10, "Is it allowed?" |
+| D-33 | The app looks like the owner's portfolio (0.5.0): off-white page, black ink, Barlow Condensed headings, Roboto text, mono tags, hairlines, no rounded corners and no shadows. Source kinds differ by fill, icon and label instead of colour. Tokens: `web/style.css` | Owner ruling 2026-12-23 |
+| D-34 | Sonnet 5.6 and Opus 5.6 join the model list; Sonnet 5.6 is the default | Owner ruling 2026-12-23; eval in phase 10 |

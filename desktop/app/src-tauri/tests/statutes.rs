@@ -7,10 +7,8 @@
 mod support;
 
 use lexph_app::commands::{ask, chats, session};
-use lexph_core::domain::model_request::{
-    AnswerEnd, FollowUps, ModelEvent, RawSearchInput, ToolCall, ToolInput,
-};
-use lexph_testkit::fakes::{MemoryLawSearch, Script};
+use lexph_core::domain::model_request::{AnswerEnd, FollowUps, RawSearchInput, ToolInput};
+use lexph_testkit::fakes::{MemoryLawSearch, Script, Step};
 use lexph_testkit::world::ANSWER_USAGE;
 use serde_json::{Value, json};
 use support::TestApp;
@@ -64,24 +62,17 @@ fn searching_app() -> TestApp {
         query: Some("RA 9262 Sec. 5".into()),
         ..RawSearchInput::default()
     };
-    let call = ToolCall {
-        id: "t1".into(),
-        input: ToolInput::SearchLaws(raw),
-    };
-    let first = Script {
-        events: vec![],
+    let script = Script {
+        steps: vec![
+            Step::Call(ToolInput::SearchLaws(raw)),
+            Step::Text("Sec. 5.".into()),
+        ],
         end: Ok(AnswerEnd {
             usage: ANSWER_USAGE,
-            stop_reason: Some("tool_use".into()),
-            tool_calls: vec![call],
-            assistant_content_json: "[]".into(),
+            stop_reason: Some("end_turn".into()),
         }),
     };
-    let second = Script {
-        events: vec![ModelEvent::Text("Sec. 5.".into())],
-        end: Ok(AnswerEnd::finished(ANSWER_USAGE, "end_turn")),
-    };
-    let app = TestApp::answering_turns(vec![first, second], FollowUps::default());
+    let app = TestApp::answering(script, FollowUps::default());
     app.core.install_law(Box::new(MemoryLawSearch::sample()));
     app
 }

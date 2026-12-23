@@ -62,7 +62,9 @@ impl DocStore for MemoryStore {
     }
 
     fn remove_doc(&self, doc_id: &str) -> AppResult<()> {
-        self.state().docs.remove(doc_id);
+        let mut state = self.state();
+        state.docs.remove(doc_id);
+        state.pages.remove(doc_id);
         Ok(())
     }
 }

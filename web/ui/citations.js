@@ -3,7 +3,7 @@
 // Contract: docs/contract.md (Citation; "v2" large PDFs, file delete).
 import * as api from '../services/api.js';
 import { icon } from '../services/icons.js';
-import { esc, notify, pageLabel, shortTitle } from './dom.js';
+import { chipLabel, esc, notify, pageLabel } from './dom.js';
 import { state } from './state.js';
 import { handleError } from './errors.js';
 import { refreshTurns } from './thread.js';
@@ -44,7 +44,7 @@ function chipHtml(cs) {
   if (first.docId && isDeleted(first.docId)) {
     return `<span class="cite-chip deleted" aria-disabled="true" title="${esc(first.docTitle)}">file deleted${more}</span>`;
   }
-  const label = `${esc(shortTitle(first.docTitle))}${first.page ? ` · ${esc(pageLabel(first.page, first.endPage))}` : ''}`;
+  const label = `${esc(chipLabel(first.docTitle))}${first.page ? ` · ${esc(pageLabel(first.page, first.endPage))}` : ''}`;
   const ext = isCase(first) ? 'case' : 'law';
   if (lawUrl(first)) return `<button type="button" class="cite-chip ${ext}" data-src-url="${esc(lawUrl(first))}" title="${tip}">${label}${more}</button>`;
   if (isLaw(first) || isCase(first)) return `<span class="cite-chip ${ext} plain" title="${tip}">${label}${more}</span>`;

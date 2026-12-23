@@ -1,6 +1,6 @@
 // Small DOM and formatting helpers shared by every UI module. Imports nothing from ui/, so any
 // module may use these at evaluation time.
-import { keyErrorText } from './settings-flow.js';
+import { claudeErrorText } from './settings-flow.js';
 
 /** Returns the first match of `s` under `el`. */
 export const $ = (s, el = document) => el.querySelector(s);
@@ -18,6 +18,15 @@ export const upsert = (list, item) => { const i = list.findIndex((x) => x.id ===
 export const appendNew = (list, items) => { const seen = new Set(list.map((x) => x.id)); list.push(...items.filter((x) => !seen.has(x.id))); };
 /** Shortens a title for chips: at most `max` characters, with an ellipsis. */
 export const shortTitle = (t, max = 28) => (String(t).length > max ? `${String(t).slice(0, max - 1).trimEnd()}…` : String(t));
+/**
+ * A chip label for a source title. In `<law> · <provision>` only the law's name is shortened, because
+ * the provision is what the reader checks.
+ */
+export function chipLabel(title) {
+  const text = String(title);
+  const at = text.lastIndexOf(' · ');
+  return at < 0 ? shortTitle(text) : `${shortTitle(text.slice(0, at))} · ${shortTitle(text.slice(at + 3))}`;
+}
 /** Formats a page range: "p. 12" or "pp. 12–14"; empty when no page. */
 export const pageLabel = (page, endPage) => (page ? (endPage && endPage !== page ? `pp. ${page}–${endPage}` : `p. ${page}`) : '');
 
@@ -50,8 +59,10 @@ export function messageFor(err) {
     case 'UPLOAD_INVALID': return 'The file was rejected: it is not a valid PDF, or its size did not match.';
     case 'DAILY_CAP_REACHED': return "You reached today's question limit. Try again tomorrow.";
     case 'AI_DISABLED': return 'Answers are switched off for now. Try again later.';
-    case 'KEY_MISSING':
-    case 'KEY_INVALID': return keyErrorText(err.code);
+    case 'CLAUDE_NOT_INSTALLED':
+    case 'CLAUDE_NOT_SIGNED_IN':
+    case 'CLAUDE_KEY_LOGIN':
+    case 'PLAN_LIMIT_REACHED': return claudeErrorText(err, Date.now());
     case 'UPSTREAM_UNAVAILABLE':
     case 'INTERNAL': return `Something went wrong on the server. Try again in a moment.${ref}`;
     default: return (err?.message || 'Something went wrong.') + ref;

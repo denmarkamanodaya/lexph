@@ -128,7 +128,7 @@ pub async fn confirm_doc(app: State<'_, Shared>, doc_id: String) -> CommandResul
     Ok(confirmed)
 }
 
-/// Processes one doc: split, upload, then `ready` or `failed` (the web polls `list_docs`).
+/// Processes one doc: reads and stores its page texts, then `ready` or `failed` (the web polls `list_docs`).
 ///
 /// # Errors
 /// The failure that stopped it (the doc is then `failed`).

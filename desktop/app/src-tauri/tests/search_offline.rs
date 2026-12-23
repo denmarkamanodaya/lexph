@@ -6,8 +6,9 @@
 
 mod support;
 
-use lexph_app::commands::{chats, keys, search};
+use lexph_app::commands::{chats, search};
 use lexph_app::law::{LawPaths, open_and_install_all};
+use lexph_core::ports::ClaudeStatus;
 use lexph_testkit::fakes::{MemoryCaseSearch, MemoryLawSearch};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -34,11 +35,11 @@ fn titles(answer: &Value) -> Vec<String> {
 }
 
 #[test]
-fn searches_with_no_key_saved_and_stores_the_turn() {
+fn searches_without_claude_code_and_stores_the_turn() {
     let app = TestApp::new();
     app.core.install_law(Box::new(MemoryLawSearch::sample()));
     app.core.install_cases(Box::new(MemoryCaseSearch::sample()));
-    keys::remove_key(&app.core).unwrap();
+    app.connection.set(ClaudeStatus::NotInstalled);
     let chat = new_chat(&app);
 
     let answer = wire(&search::search_now(&app.core, &chat, "violence against women").unwrap());
@@ -81,7 +82,7 @@ fn real_data() -> LawPaths {
 fn the_real_indexes_find_ra_9262_sec_26_and_a_named_decision() {
     let app = TestApp::new();
     open_and_install_all(&app.core, &real_data()).unwrap();
-    keys::remove_key(&app.core).unwrap();
+    app.connection.set(ClaudeStatus::NotInstalled);
     let chat = new_chat(&app);
 
     let law =

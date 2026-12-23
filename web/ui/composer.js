@@ -64,7 +64,7 @@ function renderStatutes() {
   const forced = askBlocked(state.features);
   searchPill.hidden = !shown;
   searchPill.disabled = forced;
-  searchPill.title = forced ? 'No working Claude key: questions return matching laws and decisions without an AI summary.' : 'Show matching laws and decisions without an AI summary (no credits used).';
+  searchPill.title = forced ? 'Claude is not connected: questions return matching laws and decisions without an AI summary.' : 'Show matching laws and decisions without an AI summary (no Claude usage).';
   searchPill.setAttribute('aria-pressed', String(searchOnlyOn()));
 }
 
@@ -138,7 +138,7 @@ export function renderComposer() {
   $('.chips', composer).innerHTML = ids.map((id) => `<span class="chip" title="${esc(attachLabel(id))}">${icon('file-text')}<span>${esc(attachLabel(id))}</span><button type="button" data-rm="${esc(id)}" aria-label="Remove ${esc(attachLabel(id))}">${icon('x')}</button></span>`).join('');
   plusBtn.classList.toggle('on', ids.length > 0);
   renderStatutes();
-  $('.key-cta', composer).hidden = !askBlocked(state.features);
+  $('.connect-cta', composer).hidden = !askBlocked(state.features);
   if (!pop.hidden) renderPop();
   renderUploads();
   autosize();

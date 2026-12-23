@@ -7,10 +7,10 @@
 mod ask_support;
 
 use ask_support::*;
-use lexph_core::domain::model_request::{AnswerEnd, FollowUps, ModelEvent, ModelRequest};
+use lexph_core::domain::model_request::{AnswerEnd, FollowUps, ModelRequest};
 use lexph_core::error::{AppError, ErrorCode};
 use lexph_core::model::Usage;
-use lexph_core::ports::{AnswerModel, CancelSignal, ChatStore, UsageMeter};
+use lexph_core::ports::{AnswerHandler, AnswerModel, CancelSignal, ChatStore, UsageMeter};
 use lexph_core::usecases::ask::{CUT_OFF_NOTE, FAILED_NOTE, ask};
 use lexph_core::util::time::utc_day;
 use lexph_testkit::contract::assert_code;
@@ -20,7 +20,7 @@ use lexph_testkit::world::{ANSWER_USAGE, START_MS};
 #[test]
 fn an_answer_cut_at_max_tokens_gets_the_cut_off_note() {
     let mut w = world_with_chat(&[]);
-    w.model = ScriptedModel::new(script(vec![ModelEvent::Text("Long".into())], "max_tokens"));
+    w.model = ScriptedModel::new(script(vec![say("Long")], "max_tokens"));
 
     let done = run(&w, "q", &mut Recorder::default()).unwrap();
 
@@ -33,7 +33,7 @@ fn a_failed_answer_is_stored_with_the_failed_note_and_no_follow_ups_or_tokens() 
     let mut w = world_with_chat(&[]);
     let failure = AppError::new(ErrorCode::UpstreamUnavailable, "overloaded");
     w.model = ScriptedModel::new(Script {
-        events: vec![ModelEvent::Text("Part".into())],
+        steps: vec![say("Part")],
         end: Err(failure),
     });
     w.follow_ups = FixedFollowUps::returning(FollowUps {
@@ -61,13 +61,7 @@ fn a_failed_answer_is_stored_with_the_failed_note_and_no_follow_ups_or_tokens() 
 #[test]
 fn a_cancelled_answer_keeps_its_partial_text_with_stop_reason_error() {
     let mut w = world_with_chat(&[]);
-    w.model = ScriptedModel::new(script(
-        vec![
-            ModelEvent::Text("Partial".into()),
-            ModelEvent::Text(" more".into()),
-        ],
-        "end_turn",
-    ));
+    w.model = ScriptedModel::new(script(vec![say("Partial"), say(" more")], "end_turn"));
     let cancel = CancelFlag::default();
     let mut sink = Recorder {
         cancel_on_text: Some(&cancel),
@@ -93,14 +87,13 @@ impl AnswerModel for FinishesDespiteCancel {
     fn stream(
         &self,
         _request: &ModelRequest,
+        handler: &mut dyn AnswerHandler,
         _cancel: &dyn CancelSignal,
-        on_event: &mut dyn FnMut(ModelEvent),
     ) -> Result<AnswerEnd, AppError> {
-        on_event(ModelEvent::Text("Done".into()));
+        handler.text("Done");
         Ok(AnswerEnd {
             usage: ANSWER_USAGE,
             stop_reason: Some("end_turn".into()),
-            ..AnswerEnd::default()
         })
     }
 }
@@ -130,4 +123,17 @@ fn a_cancel_that_lands_after_the_last_event_still_stores_a_failed_answer_without
     assert_eq!(answer.stop_reason.as_deref(), Some("error"));
     assert_eq!(w.follow_ups.asked(), vec![]);
     assert_eq!(sink.events, ["open", "text:Done"]);
+}
+
+#[test]
+fn a_mark_cut_off_by_the_end_of_the_answer_is_not_shown() {
+    let w = world_playing(
+        &[],
+        vec![search_laws("RA 9262 Sec. 5"), say("Void"), say(" [[S")],
+    );
+
+    let done = run(&w, "q", &mut Recorder::default()).unwrap();
+
+    assert!(done.message.text.starts_with("Void"));
+    assert!(!done.message.text.contains('['));
 }

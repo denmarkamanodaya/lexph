@@ -1,9 +1,10 @@
 //! The Phase 5 eval runner (docs/desktop/phases/phase-5-eval-package.md §1), IGNORED by default:
 //! it sends every question in `contracts/fixtures/eval/questions.json` through the real ask use
-//! case (real `LawIndex`, Sonnet 5.5, a temp data dir) and writes
-//! `desktop/target/eval/report-<date>.json`. It costs about US$1.40 and stops near US$2.
+//! case (real `LawIndex`, the default model, a temp data dir) and writes
+//! `desktop/target/eval/report-<date>-<model>.json`. It uses the plan of this Mac's
+//! signed-in Claude Code, asks a few questions at a time, and stops when the plan's limit is hit.
 //!
-//! Run by hand, after `node desktop/scripts/eval-docs-to-pdf.mjs` and with the real key baked:
+//! Run by hand, after `node desktop/scripts/eval-docs-to-pdf.mjs`:
 //! `cargo test -p lexph-app --test eval -- --ignored --nocapture`
 //! (`LEXPH_PHLAWS_DB` / `LEXPH_E5_MODEL_DIR` default to `desktop/data`).
 
@@ -21,36 +22,33 @@ mod support;
 use eval_support::claims::{Cite, uncited_statutory_sentences};
 use eval_support::questions::{Question, load};
 use eval_support::recorder::{Recorded, RecordingLaw};
-use eval_support::score::{HAIKU, SONNET, cost, doc_page_cited, summary, target_hits};
+use eval_support::score::{doc_page_cited, summary, target_hits};
 use lexph_app::commands::upload::RawChunk;
 use lexph_app::commands::{ask, chats, docs, session, upload};
 use lexph_app::composition::Composition;
 use lexph_app::law::{DB_ENV, LawPaths, MODEL_ENV, open_law_index};
+use lexph_contracts::config::MODEL_IDS;
 use lexph_core::model::Usage;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-/// The real composition on `dir` with the Claude key given at run time (`LEXPH_LIVE_KEY`),
-/// kept in memory instead of the Keychain.
-fn live_composition(dir: &std::path::Path) -> Composition {
-    let key = std::env::var("LEXPH_LIVE_KEY").expect("LEXPH_LIVE_KEY");
-    let ai =
-        lexph_app::ai::AiPorts::anthropic(lexph_anthropic::SharedKey::from(key.as_str())).unwrap();
-    let secrets = Box::new(lexph_testkit::fakes::MemorySecretStore::holding(&key));
-    let clock = Box::new(lexph_adapters::system::SystemClock);
-    Composition::with_ports(dir, clock, ai, secrets).unwrap()
+/// Questions asked at the same time, each worker with its own app and index.
+const WORKERS: usize = 4;
+/// Asks another model than the default one: `LEXPH_EVAL_MODEL=claude-opus-5-6`.
+const MODEL_VAR: &str = "LEXPH_EVAL_MODEL";
+
+/// The model under test.
+fn model() -> String {
+    std::env::var(MODEL_VAR).unwrap_or_else(|_| MODEL_IDS[0].to_owned())
 }
-
-/// The run stops before its total cost passes this (lead's ceiling for run 2).
-const BUDGET_USD: f64 = 2.0;
-const MODEL: &str = "claude-sonnet-5-5";
 
 fn desktop_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn open_app(dir: &Path, log: &Recorded) -> Composition {
-    let core = live_composition(dir);
+    let core = support::live_composition(dir, env!("CARGO_BIN_EXE_lexph"));
     let data = desktop_dir().join("data");
     let env_or = |key: &str, default: PathBuf| std::env::var_os(key).map_or(default, PathBuf::from);
     let paths = LawPaths {
@@ -116,7 +114,8 @@ fn ask_events(core: &Composition, q: &Question, doc: Option<&str>) -> Result<Vec
     let chat = serde_json::to_value(chats::create(core, Some(&doc_ids)).unwrap()).unwrap();
     let chat_id = chat["chat"]["id"].as_str().unwrap().to_owned();
     let mut events = Vec::new();
-    let outcome = ask::ask_now(core, &chat_id, (&q.text, Some(MODEL)), &mut |e| {
+    let model = model();
+    let outcome = ask::ask_now(core, &chat_id, (&q.text, Some(&model)), &mut |e| {
         events.push(serde_json::to_value(e).unwrap());
         true
     });
@@ -180,7 +179,6 @@ fn row(
     let text = done["message"]["text"].as_str().unwrap_or("");
     let cites: Vec<Cite> = citations.iter().filter_map(Cite::from_json).collect();
     let (targets, hit) = target_hits(q, calls, &citations);
-    let answer = usage_of(&done["usage"]);
     json!({
         "id": q.id, "kind": q.kind, "language": q.language, "question": q.text,
         "toolCalls": tool_calls(calls),
@@ -193,7 +191,6 @@ fn row(
         "stopReason": done["message"]["stopReason"],
         "answerUsage": done["usage"],
         "followUpUsage": { "input": follow_up.input, "output": follow_up.output },
-        "costUsd": cost(&answer, SONNET) + cost(&follow_up, HAIKU),
         "error": of(events, "error").pop().or_else(|| events_error(events)),
         "answer": text,
     })
@@ -225,38 +222,48 @@ fn run_question(core: &Composition, log: &Recorded, q: &Question) -> Value {
     r
 }
 
-#[test]
-#[ignore = "calls the real Claude API (about US$2-3) and needs desktop/data; run by hand"]
-fn eval_every_question_through_the_real_ask_flow() {
+/// Asks questions from `queue` until it is empty or the plan's limit is hit.
+fn work(queue: &Mutex<Vec<Question>>, rows: &Mutex<Vec<Value>>) {
     let dir = tempfile::tempdir().unwrap();
     let log = Recorded::default();
     let core = open_app(dir.path(), &log);
-    let mut rows = Vec::new();
-    let mut spent = 0.0;
-    for q in load() {
+    loop {
+        let next = queue.lock().unwrap().pop();
+        let Some(q) = next else { return };
         let r = run_question(&core, &log, &q);
-        spent += r["costUsd"].as_f64().unwrap_or(0.0);
+        let uncited = r["uncited"].as_array().map_or(0, Vec::len);
         println!(
-            "{} hit={} uncited={} cost=${:.4} total=${spent:.3}",
-            q.id,
-            r["hit"],
-            r["uncited"].as_array().map_or(0, Vec::len),
-            r["costUsd"].as_f64().unwrap_or(0.0)
+            "{} hit={} uncited={uncited} error={}",
+            q.id, r["hit"], r["error"]
         );
-        rows.push(r);
-        if spent > BUDGET_USD * 0.95 {
-            println!("stopping: spend ${spent:.3} is near the ${BUDGET_USD} ceiling");
-            break;
+        if r["error"].to_string().contains("PLAN_LIMIT_REACHED") {
+            println!("stopping: the Claude plan has no usage left for now");
+            queue.lock().unwrap().clear();
         }
+        rows.lock().unwrap().push(r);
     }
+}
+
+#[test]
+#[ignore = "uses this Mac's Claude plan and needs desktop/data; run by hand"]
+fn eval_every_question_through_the_real_ask_flow() {
+    let queue = Mutex::new(load());
+    let rows = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..WORKERS {
+            s.spawn(|| work(&queue, &rows));
+        }
+    });
+    let mut rows = rows.into_inner().unwrap();
+    rows.sort_by_key(|r| r["id"].as_str().unwrap().to_owned());
     let day = lexph_core::util::time::utc_day(lexph_core::ports::Clock::now_ms(
         &lexph_adapters::system::SystemClock,
     ));
     let report =
-        json!({ "date": day, "model": MODEL, "summary": summary(&rows), "questions": rows });
+        json!({ "date": day, "model": model(), "summary": summary(&rows), "questions": rows });
     let out = desktop_dir().join("target/eval");
     std::fs::create_dir_all(&out).unwrap();
-    let path = out.join(format!("report-{day}.json"));
+    let path = out.join(format!("report-{day}-{}.json", model()));
     std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     println!(
         "report: {}\n{}",

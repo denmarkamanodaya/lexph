@@ -1,12 +1,12 @@
 //! `World`: every fake wired together, with the use-case deps built from it.
 
 use crate::fakes::{
-    FakeSplitter, FixedClock, FixedFollowUps, MemoryFiles, MemoryRemoteFiles, MemoryStore, Script,
-    ScriptedModel, SequenceIds,
+    FakeTextReader, FixedClock, FixedConnection, FixedFollowUps, MemoryFiles, MemoryStore, Script,
+    ScriptedModel, SequenceIds, Step,
 };
-use lexph_core::domain::model_request::{AnswerEnd, FollowUps, ModelEvent};
-use lexph_core::domain::parts::SplitLimits;
-use lexph_core::model::Usage;
+use lexph_core::domain::model_request::{AnswerEnd, FollowUps};
+use lexph_core::model::{Doc, DocStatus, Usage};
+use lexph_core::ports::{ClaudeStatus, DocStore, PageStore};
 use lexph_core::usecases::ask::{AskConfig, AskDeps};
 use lexph_core::usecases::chats::ChatDeps;
 use lexph_core::usecases::docs::LibraryDeps;
@@ -33,11 +33,10 @@ pub const ANSWER_USAGE: Usage = Usage {
 #[must_use]
 pub fn default_script() -> Script {
     Script {
-        events: vec![ModelEvent::Text("Answer.".into())],
+        steps: vec![Step::Text("Answer.".into())],
         end: Ok(AnswerEnd {
             usage: ANSWER_USAGE,
             stop_reason: Some("end_turn".into()),
-            ..AnswerEnd::default()
         }),
     }
 }
@@ -53,24 +52,20 @@ pub struct World {
     pub clock: FixedClock,
     /// Ids.
     pub ids: SequenceIds,
-    /// Splits [`crate::fakes::fake_pdf`] files.
-    pub splitter: FakeSplitter,
-    /// The Files API.
-    pub remote: MemoryRemoteFiles,
+    /// Reads [`crate::fakes::fake_pdf`] files.
+    pub reader: FakeTextReader,
+    /// The Claude connection (ready unless set otherwise).
+    pub connection: FixedConnection,
     /// The answer model ([`default_script`] unless replaced).
     pub model: ScriptedModel,
     /// Follow-ups (none unless replaced).
     pub follow_ups: FixedFollowUps,
-    /// Split limits for processing (the production ones unless replaced).
-    pub limits: SplitLimits,
     /// Questions per day for ask.
     pub daily_cap: u32,
     /// The law index ask may search (none unless set: no tools are sent then).
     pub law: Option<crate::fakes::MemoryLawSearch>,
     /// The decisions index ask may search (none unless set: no case tools are sent then).
     pub cases: Option<crate::fakes::MemoryCaseSearch>,
-    /// A Claude API key is saved (true unless cleared: ask then fails with `KEY_MISSING`).
-    pub key_configured: bool,
 }
 
 impl Default for World {
@@ -80,15 +75,13 @@ impl Default for World {
             files: MemoryFiles::new(),
             clock: FixedClock::at(START_MS),
             ids: SequenceIds::default(),
-            splitter: FakeSplitter,
-            remote: MemoryRemoteFiles::new(),
+            reader: FakeTextReader,
+            connection: FixedConnection::at(ClaudeStatus::Ready),
             model: ScriptedModel::new(default_script()),
             follow_ups: FixedFollowUps::returning(FollowUps::default()),
-            limits: SplitLimits::CLAUDE,
             daily_cap: 100,
             law: None,
             cases: None,
-            key_configured: true,
         }
     }
 }
@@ -100,6 +93,18 @@ impl World {
         Self::default()
     }
 
+    /// Stores a ready doc titled `Doc <id>` whose pages hold `texts`.
+    ///
+    /// # Panics
+    /// When the store refuses it (a test-setup failure).
+    pub fn add_doc(&self, id: &str, texts: &[&str]) -> Doc {
+        let doc = crate::builders::doc(id, DocStatus::Ready);
+        self.store.create_doc(&doc).unwrap();
+        let texts: Vec<String> = texts.iter().map(|t| (*t).to_owned()).collect();
+        self.store.replace_pages(id, &texts).unwrap();
+        doc
+    }
+
     /// The library deps.
     #[must_use]
     pub fn library(&self) -> LibraryDeps<'_> {
@@ -109,7 +114,6 @@ impl World {
             files: &self.files,
             clock: &self.clock,
             ids: &self.ids,
-            remote: &self.remote,
         }
     }
 
@@ -119,19 +123,19 @@ impl World {
         ProcessingDeps {
             docs: &self.store,
             files: &self.files,
-            splitter: &self.splitter,
-            remote: &self.remote,
-            limits: self.limits,
-            key_configured: self.key_configured,
+            reader: &self.reader,
+            pages: &self.store,
         }
     }
 
-    /// The ask deps: [`MODEL_IDS`], 4096 max tokens, 20 history turns.
+    /// The ask deps: [`MODEL_IDS`], 20 history turns.
     #[must_use]
     pub fn ask(&self) -> AskDeps<'_> {
         AskDeps {
             chats: &self.store,
             docs: &self.store,
+            pages: &self.store,
+            connection: &self.connection,
             model: &self.model,
             follow_ups: &self.follow_ups,
             law: self.law_port(),
@@ -141,11 +145,9 @@ impl World {
             clock: &self.clock,
             config: AskConfig {
                 model_ids: &MODEL_IDS,
-                max_tokens: 4096,
                 max_history_turns: 20,
                 daily_question_cap: self.daily_cap,
             },
-            key_configured: self.key_configured,
         }
     }
 

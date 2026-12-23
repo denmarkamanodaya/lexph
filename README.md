@@ -22,12 +22,11 @@ Claude answers only from those passages and cites them.
 - **Asks over Philippine law.** The **Statutes** toggle lets Claude search the bundled laws and
   decisions while it answers. Each claim links to a law card or a case card ("G.R. No. … · title
   (year)"), with a link to the official text.
-- **Works without a key.** With no Claude API key (or with **Search only** on), Send returns the
+- **Works without Claude.** With no Claude connection (or with **Search only** on), Send returns the
   matching laws and decisions as cited cards, with no AI summary. This runs fully offline.
-- **Reads your PDFs.** Upload decisions, statutes or papers (up to 200 MB each; large files are split
-  into parts) to the **Library** and attach them to a thread. Answers cite the passage and page.
-- **Keeps everything local.** Threads, projects and PDFs stay on your Mac. The only outside call is
-  to the Claude API, under your own key.
+- **Reads your PDFs.** Upload decisions, statutes or papers (up to 200 MB each) to the **Library** and attach them to a thread. Answers cite the passage and page.
+- **Keeps everything local.** Threads, projects and PDFs stay on your Mac. Only a question, the
+  recent messages of its thread and the passages it needs go to Claude, through your own Claude Code.
 
 ![Search results with law cards and the Sources panel](docs/screenshots/search-results.png)
 
@@ -55,15 +54,12 @@ Apple Silicon Mac (M1 or newer), macOS 14 or later. The DMG (about 1.4 GB) is sh
 through GitHub. Step-by-step instructions, including the first-open steps for an app that is not
 notarised: [`docs/desktop/install-guide.md`](docs/desktop/install-guide.md).
 
-On first launch LexPH asks you to connect your Claude account. You can close that and use Search
-only, or paste your own Claude API key.
+LexPH has **no API key**. It answers through Claude Code, installed by you and signed in with your
+own Claude plan; the guide shows the two Terminal steps. Without it, Search only still works.
 
-![First launch: Connect your Claude account](docs/screenshots/first-launch.png)
-
-Add your own Claude API key in **Settings**. It is kept in the macOS Keychain and sent only to
-Anthropic. **Daily question limit** is a safety brake on your own bill.
-
-![Settings: Claude API key and daily question limit](docs/screenshots/settings.png)
+**Settings → Claude connection** shows whether Claude is ready. Questions count against your normal
+Claude limits. How it works and what is sent:
+[`phase-10-claude-subscription.md`](docs/desktop/phases/phase-10-claude-subscription.md).
 
 ## Build from source
 
@@ -78,14 +74,14 @@ bash desktop/scripts/fetch-model.sh
 # 2. Web UI dependencies
 npm --prefix web ci
 
-# 3. Run in development (paste a Claude key in Settings, or use Search only)
+# 3. Run in development (uses this Mac's signed-in Claude Code, or Search only)
 cd desktop/app/src-tauri && cargo tauri dev
 
 # 4. Release DMG: desktop/dist/LexPH-<version>-arm64.dmg plus its .sha256
 bash desktop/scripts/build-dmg.sh            # --dry-run runs every check without building
 ```
 
-No key is ever baked into the app; `build-dmg.sh` fails if the binary holds anything shaped like
+No key exists anywhere in the app; `build-dmg.sh` fails if the binary holds anything shaped like
 one.
 
 ## Checks
@@ -96,15 +92,14 @@ bash desktop/scripts/ci-local.sh
 
 Runs `cargo fmt`, `clippy` (pedantic), the file-size check, `cargo test`, the index contract tests
 against the real databases, `cargo deny`, the web check, the eval set and the DRY gate. Live tests
-call the paid API and run by hand: `LEXPH_LIVE_KEY=... cargo test -p lexph-app --test live --
---ignored`.
+use this Mac's Claude plan and run by hand: `cargo test -p lexph-app --test live -- --ignored`.
 
 ## Project layout
 
 ```
 desktop/app/src-tauri   Tauri shell: composition root and IPC commands
 desktop/crates          lexph-core (domain, use cases, ports), lexph-adapters (SQLite, disk,
-                        Keychain), lexph-anthropic (Claude client), lexph-law / lexph-embed
+                        ids), lexph-claude-code (runs Claude Code), lexph-law / lexph-embed
                         (law index and e5 search), lexph-ingest (index builder), lexph-pdf,
                         lexph-contracts (wire shapes), lexph-testkit
 desktop/scripts         ci-local, build-dmg, dataset and model fetch, licence notices
@@ -127,6 +122,5 @@ renamed to `lexph.db` in place.
 ## Limits
 
 - LexPH is a research aid, not legal advice. The AI can be wrong; verify every citation.
-- Answers that use Claude need a Claude API key with credit. Search only needs none.
-- Very long PDFs, or many attached at once, can exceed the model's context. Attach only what a
-  thread needs.
+- Answers need a Claude plan that includes Claude Code. Search only needs none.
+- Scanned PDFs have no text to read, and LexPH says so.

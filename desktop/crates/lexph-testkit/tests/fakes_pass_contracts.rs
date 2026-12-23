@@ -7,12 +7,12 @@ use lexph_core::domain::model_request::FollowUps;
 use lexph_core::model::Usage;
 use lexph_testkit::contract::{
     FollowUpReply, answer_model_contract, chat_store_contract, doc_store_contract,
-    file_store_contract, follow_up_suggester_contract, law_search_contract, pdf_splitter_contract,
-    project_store_contract, remote_files_contract, usage_meter_contract,
+    file_store_contract, follow_up_suggester_contract, law_search_contract, page_store_contract,
+    pdf_text_reader_contract, project_store_contract, usage_meter_contract,
 };
 use lexph_testkit::fakes::{
-    FakeSplitter, FixedFollowUps, MemoryFiles, MemoryLawSearch, MemoryRemoteFiles, MemoryStore,
-    ScriptedModel, fake_pdf,
+    FakeTextReader, FixedFollowUps, MemoryFiles, MemoryLawSearch, MemoryStore, ScriptedModel,
+    fake_pdf,
 };
 
 #[test]
@@ -50,7 +50,7 @@ fn fixed_follow_ups_keep_the_follow_up_suggester_contract() {
     follow_up_suggester_contract(|reply| {
         let questions = match reply {
             FollowUpReply::Valid(q) => q,
-            FollowUpReply::CutOff(_) | FollowUpReply::Garbled => vec![],
+            FollowUpReply::Garbled | FollowUpReply::Failed => vec![],
         };
         FixedFollowUps::returning(FollowUps {
             questions,
@@ -60,13 +60,15 @@ fn fixed_follow_ups_keep_the_follow_up_suggester_contract() {
 }
 
 #[test]
-fn fake_splitter_keeps_the_pdf_splitter_contract() {
-    pdf_splitter_contract(&FakeSplitter, |pages| fake_pdf(&vec![10; pages as usize]));
+fn fake_reader_keeps_the_pdf_text_reader_contract() {
+    pdf_text_reader_contract(&FakeTextReader, |texts| {
+        fake_pdf(&texts.iter().map(String::as_str).collect::<Vec<_>>())
+    });
 }
 
 #[test]
-fn memory_remote_files_keep_the_remote_files_contract() {
-    remote_files_contract(MemoryRemoteFiles::new);
+fn memory_store_keeps_the_page_store_contract() {
+    page_store_contract(MemoryStore::new);
 }
 
 #[test]
@@ -80,11 +82,6 @@ fn memory_case_search_keeps_the_case_search_contract() {
         &lexph_testkit::fakes::MemoryCaseSearch::sample(),
         &lexph_testkit::contract::SAMPLE_CASE,
     );
-}
-
-#[test]
-fn memory_secret_store_keeps_the_secret_store_contract() {
-    lexph_testkit::contract::secret_store_contract(lexph_testkit::fakes::MemorySecretStore::new);
 }
 
 #[test]

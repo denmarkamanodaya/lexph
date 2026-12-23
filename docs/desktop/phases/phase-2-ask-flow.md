@@ -41,7 +41,7 @@ and usage. This matches the web app's behaviour.
 - **`AnthropicFollowUps`**: non-streaming Haiku call, `max_tokens 400`, 15 s timeout, JSON-schema
   output, the same prompt as `model-config.ts:28-31`. Trust the output only on `end_turn`, then
   validate: ≤ 5 items, each 1–120 chars. Any failure → `[]`.
-- Model ids and labels come from one config constant: Sonnet 5.5 (default), Opus 5.5, Haiku 5.5.
+- Model ids and labels come from one config constant: Sonnet 5.6 (default), Sonnet 5.5, Opus 5.5, Opus 5.6, Haiku 5.5.
   `MAX_TOKENS` is 4096 and the daily cap is 100. They are read only in the composition root.
 
 ## 3. Ask use case (core)

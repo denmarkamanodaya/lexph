@@ -70,9 +70,7 @@ test('every request function sends its command name and camelCase args, null for
     [() => api.getUsage(), 'get_usage', {}],
     [() => api.openDoc('d1'), 'open_doc', { docId: 'd1', part: null, page: null }],
     [() => api.openDoc('d1', 2, 37), 'open_doc', { docId: 'd1', part: 2, page: 37 }],
-    [() => api.getKeyStatus(), 'get_key_status', {}],
-    [() => api.setApiKey('sk-ant-api03-abc'), 'set_api_key', { key: 'sk-ant-api03-abc' }],
-    [() => api.removeApiKey(), 'remove_api_key', {}],
+    [() => api.getClaudeStatus(), 'get_claude_status', {}],
     [() => api.getSettings(), 'get_settings', {}],
     [() => api.updateSettings({ dailyQuestionCap: 50 }), 'update_settings', { dailyQuestionCap: 50 }],
     [() => api.openExternal('https://example.org/x'), 'open_external', { url: 'https://example.org/x' }],
@@ -105,11 +103,12 @@ test('maps a rejected ErrorDto to ApiError with code, message and retryAfter', a
   assert.equal(err.requestId, null);
 });
 
-test('set_api_key rejection KEY_INVALID maps to ApiError KEY_INVALID', async () => {
-  reply = () => Promise.reject({ code: 'KEY_INVALID', message: 'Rejected', retryAfter: null });
-  const err = await api.setApiKey('sk-ant-bad').catch((e) => e);
-  assert.ok(err instanceof api.ApiError);
-  assert.equal(err.code, 'KEY_INVALID');
+test('a rejected ask at the plan limit maps to ApiError with retryAfter', async () => {
+  reply = () => Promise.reject({ code: 'PLAN_LIMIT_REACHED', message: 'Limit', retryAfter: 3600 });
+
+  const err = await api.askStream('c1', 'Q?', {}).catch((e) => e);
+
+  assert.deepEqual([err.code, err.retryAfter], ['PLAN_LIMIT_REACHED', 3600]);
 });
 
 test('maps a string rejection (Tauri-level failure) to INTERNAL', async () => {
@@ -234,6 +233,18 @@ test('askStream rejects with ApiError on an error event', async () => {
   assert.deepEqual([err.code, err.message, err.requestId], ['DAILY_CAP_REACHED', 'Cap', 'r1']);
 });
 
+test('askStream keeps retryAfter from an error event, and null when it is absent', async () => {
+  for (const [sent, want] of [[{ retryAfter: 120 }, 120], [{}, null]]) {
+    const { p } = startAsk({});
+    await Promise.resolve();
+    lastChannel.onmessage({ event: 'error', data: { error: { code: 'PLAN_LIMIT_REACHED', message: 'Limit', ...sent } } });
+
+    const err = await p.catch((e) => e);
+
+    assert.deepEqual([err.code, err.retryAfter], ['PLAN_LIMIT_REACHED', want]);
+  }
+});
+
 test('askStream rejects with the mapped ApiError when ask itself is rejected', async () => {
   reply = () => Promise.reject({ code: 'AI_DISABLED', message: 'Off', retryAfter: 60 });
   const err = await api.askStream('c1', 'Q?', {}).catch((e) => e);
@@ -294,4 +305,12 @@ test('onLawReady listens for the shell event law-ready and returns its unlisten'
   assert.equal(fired, 1);
   assert.equal(got, unlisten);
   delete window.__TAURI__.event;
+});
+
+test('getAppVersion returns the version the shell reports, and fails without the shell', async () => {
+  window.__TAURI__.app = { getVersion: async () => '0.5.0' };
+  assert.equal(await api.getAppVersion(), '0.5.0');
+
+  delete window.__TAURI__.app;
+  await assert.rejects(api.getAppVersion(), { code: 'INTERNAL' });
 });

@@ -8,10 +8,10 @@
 pub mod ask;
 pub mod chats;
 pub mod docs;
-pub mod keys;
 pub mod projects;
 pub mod search;
 pub mod session;
+pub mod settings;
 pub mod upload;
 pub mod viewer;
 
