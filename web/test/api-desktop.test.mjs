@@ -307,6 +307,21 @@ test('onLawReady listens for the shell event law-ready and returns its unlisten'
   delete window.__TAURI__.event;
 });
 
+test('setWindowTheme gives the title bar the theme and the page colour, and is silent without the window API', async () => {
+  const sent = [];
+  window.__TAURI__.window = { getCurrentWindow: () => ({
+    setTheme: async (t) => { sent.push(['theme', t]); },
+    setBackgroundColor: async (c) => { sent.push(['background', c]); },
+  }) };
+
+  await api.setWindowTheme('dark', '#15171b');
+
+  assert.deepEqual(sent, [['theme', 'dark'], ['background', '#15171b']]);
+  delete window.__TAURI__.window;
+  await api.setWindowTheme('light', '#fbfbfb');
+  assert.equal(sent.length, 2);
+});
+
 test('getAppVersion returns the version the shell reports, and fails without the shell', async () => {
   window.__TAURI__.app = { getVersion: async () => '0.5.0' };
   assert.equal(await api.getAppVersion(), '0.5.0');

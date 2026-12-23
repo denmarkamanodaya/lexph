@@ -107,6 +107,18 @@ export const getAppVersion = async () => {
   return app.getVersion();
 };
 
+/**
+ * Gives the Mac title bar the page's theme and colour, so the top of the window matches the page.
+ * Does nothing in an older shell without the window API.
+ * @param theme - `'light'` or `'dark'`.
+ * @param background - The page colour as `#rrggbb`.
+ */
+export const setWindowTheme = async (theme, background) => {
+  const appWindow = globalThis.window?.__TAURI__?.window?.getCurrentWindow();
+  if (!appWindow) return;
+  await Promise.all([appWindow.setTheme(theme), appWindow.setBackgroundColor(background)]);
+};
+
 /** `get_settings {}` → `{ dailyQuestionCap }` (user settings kept on this Mac). */
 export const getSettings = () => call('get_settings', {});
 

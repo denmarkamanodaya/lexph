@@ -15,7 +15,7 @@ questions with clickable citations to the exact law, decision or page.
 No model was trained. LexPH is retrieval plus Claude: it finds the relevant passages locally, then
 Claude answers only from those passages and cites them.
 
-![LexPH home screen (release DMG build)](docs/screenshots/home.png)
+![LexPH home screen, light theme (sample data)](docs/screenshots/home.png)
 
 ## What it does
 
@@ -28,7 +28,7 @@ Claude answers only from those passages and cites them.
 - **Keeps everything local.** Threads, projects and PDFs stay on your Mac. Only a question, the
   recent messages of its thread and the passages it needs go to Claude, through your own Claude Code.
 
-![Search results with law cards and the Sources panel](docs/screenshots/search-results.png)
+![An answer with source tags and the Sources panel (sample data)](docs/screenshots/search-results.png)
 
 ## Where the data comes from
 

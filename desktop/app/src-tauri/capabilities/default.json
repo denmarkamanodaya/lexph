@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: core events and exactly the app's IPC commands (lexph_contracts::ipc::COMMANDS).",
+  "description": "Main window: core events, the title bar colour, and exactly the app's IPC commands (lexph_contracts::ipc::COMMANDS).",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
+    "core:window:allow-set-theme",
+    "core:window:allow-set-background-color",
     "allow-get-config",
     "allow-get-claude-status",
     "allow-get-settings",

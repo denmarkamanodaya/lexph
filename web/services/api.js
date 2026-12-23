@@ -128,6 +128,8 @@ const desktopOnly = async () => {
 export const getClaudeStatus = desktopOnly;
 /** Desktop-only (the app version); rejects `UNSUPPORTED` on the web. */
 export const getAppVersion = desktopOnly;
+/** Does nothing on the web, where the browser owns the window frame. */
+export const setWindowTheme = async () => {};
 /** Desktop-only (`get_settings`); rejects `UNSUPPORTED` on the web. */
 export const getSettings = desktopOnly;
 /** Desktop-only (`update_settings`); rejects `UNSUPPORTED` on the web. */

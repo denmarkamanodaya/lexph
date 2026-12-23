@@ -49,9 +49,9 @@ function statutesNote(f = {}) {
   if (!isCount(f.lawCount)) return '';
   const laws = lawCountFormat.format(f.lawCount);
   if (f.cases === true && isCount(f.caseCount)) {
-    return `Searches ${laws} laws and ${lawCountFormat.format(f.caseCount)} Supreme Court decisions on this Mac`;
+    return `${laws} laws, ${lawCountFormat.format(f.caseCount)} decisions`;
   }
-  return `Searches ${laws} Republic Acts and the 1987 Constitution on this Mac`;
+  return `${laws} Republic Acts, 1987 Constitution`;
 }
 
 function renderStatutes() {
