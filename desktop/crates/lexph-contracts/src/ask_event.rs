@@ -15,9 +15,11 @@ pub struct StreamErrorDto {
     pub message: String,
     /// The local request id.
     pub request_id: String,
+    /// Seconds to wait before trying again, or null.
+    pub retry_after: Option<u64>,
 }
 
-/// The `error` event's data: `{ error: { code, message, requestId } }`.
+/// The `error` event's data: `{ error: { code, message, requestId, retryAfter } }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StreamErrorData {
     /// The failure.
@@ -50,13 +52,13 @@ pub enum AskEvent {
     },
     /// A failure after the stream opened (always the last on failure).
     Error(StreamErrorData),
-    /// A statute or case search ran (display only): `{ query, count, kind }`.
+    /// A law, case or document search ran (display only): `{ query, count, kind }`.
     Search {
         /// The search text the model sent.
         query: String,
         /// How many results came back.
         count: usize,
-        /// `law` or `case` (Phase 7, additive).
+        /// `law`, `case` or `doc`.
         kind: &'static str,
     },
 }
@@ -72,6 +74,7 @@ impl AskEvent {
                 code: dto.code,
                 message: dto.message,
                 request_id,
+                retry_after: dto.retry_after,
             },
         })
     }
@@ -91,7 +94,7 @@ mod tests {
         })
         .unwrap();
         let err = AskEvent::error(
-            &AppError::new(ErrorCode::UpstreamUnavailable, "down"),
+            &AppError::new(ErrorCode::PlanLimitReached, "limit").with_retry_after(60),
             "r1".into(),
         );
 
@@ -102,7 +105,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(err).unwrap(),
-            json!({ "event": "error", "data": { "error": { "code": "UPSTREAM_UNAVAILABLE", "message": "down", "requestId": "r1" } } })
+            json!({ "event": "error", "data": { "error": { "code": "PLAN_LIMIT_REACHED", "message": "limit", "requestId": "r1", "retryAfter": 60 } } })
         );
     }
 

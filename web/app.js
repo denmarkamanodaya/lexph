@@ -16,6 +16,7 @@ import { renderComposer, renderModelPicker, setDraft } from './ui/composer.js';
 import { openSettings, renderSettingsEntry } from './ui/settings.js';
 import { shouldOnboard } from './ui/settings-flow.js';
 import { openApp, setOnUnlock, showGate } from './ui/gate.js';
+import { playEntrance } from './ui/reveal.js';
 import { closeDrawer, toggleDrawer } from './ui/drawer.js';
 
 // ---------- theme (applied first, so the page never paints in the wrong theme) ----------
@@ -78,17 +79,26 @@ if (api.requiresUnlock) {
   launchDesktop();
 }
 
+/** Shows the app version at the foot of the sidebar; without one the line stays hidden. */
+async function renderVersion() {
+  const version = await api.getAppVersion();
+  $('#version').textContent = `Version ${version}`;
+  $('#version').hidden = false;
+}
+
 /** Desktop: the launch screen until the law index has warmed (or 60 s), then Home. */
 async function launchDesktop() {
   showLoading();
   const { timedOut } = await waitForLaw(api, { onCount: showLoading });
   hideLoading();
   openApp();
+  playEntrance($('#home'));
+  renderVersion().catch(handleError);
   await boot();
   if (timedOut) notify('Statute search is still loading. Your first statute question may be slow.');
-  // First launch with no saved key: open Settings in its "Connect your Claude account" mode (Phase 8).
+  // Claude not ready: open Settings in its "Connect your Claude account" mode.
   if (state.features?.aiReady === false) {
-    const status = await api.getKeyStatus().catch(() => null);
+    const status = await api.getClaudeStatus().then((r) => r?.status, () => 'unavailable');
     if (shouldOnboard(state.features, status)) openSettings({ onboarding: true });
   }
 }

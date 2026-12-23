@@ -5,7 +5,7 @@ members = [
     "crates/lexph-contracts",
     "crates/lexph-adapters",
     "crates/lexph-testkit",
-    "crates/lexph-anthropic",
+    "crates/lexph-claude-code",
     "crates/lexph-pdf",
     "crates/lexph-embed",
     "crates/lexph-law",
@@ -21,43 +21,40 @@ publish = false
 rust-version = "1.99"
 
 # Exact versions (stack/supply-chain.md). Every external crate below is the version DexFS already
-# approved and pinned; each was at least 7 days old when DexFS checked it on 2026-10-18 (tokio
-# 2026-10-19). Re-checked for LexPH on 2026-11-12: all are older than 7 days.
+# approved and pinned; each was at least 7 days old when DexFS checked it on 2026-10-18. Re-checked for LexPH on 2026-11-12: all are older than 7 days.
 [workspace.dependencies]
 lexph-core = { path = "crates/lexph-core" }
 lexph-contracts = { path = "crates/lexph-contracts" }
 lexph-adapters = { path = "crates/lexph-adapters" }
 lexph-testkit = { path = "crates/lexph-testkit" }
-lexph-anthropic = { path = "crates/lexph-anthropic" }
+lexph-claude-code = { path = "crates/lexph-claude-code" }
 lexph-pdf = { path = "crates/lexph-pdf" }
 lexph-embed = { path = "crates/lexph-embed" }
 lexph-law = { path = "crates/lexph-law" }
 tauri = { version = "=2.12.3", features = [] }
 tauri-build = { version = "=2.7.2", features = [] }
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.152"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 ring = "=0.17.14"
 tempfile = "=3.27.0"
 proptest = "=1.12.0"
-# Phase 2 (owner-approved 2026-11-12). reqwest and tokio are the DexFS pins (tokio 1.53.3 is from
-# 2026-10-13). lopdf 0.47.0 was published 2026-11-04 (8 days old on 2026-11-12); default features
-# off (no chrono, no rayon).
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "multipart"] }
-tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+# Phase 2 (owner-approved 2026-11-12): lopdf 0.47.0 was published 2026-11-04 (8 days old then);
+# default features off (no chrono, no rayon).
 lopdf = { version = "=0.47.0", default-features = false }
 # Phase 3 (owner-approved 2026-11-12; checked on crates.io that day, all >= 7 days old):
 # candle-* 0.11.1 (2026-10-31; metal for the Apple GPU), tokenizers 0.23.2 (2026-09-03; default
-# features off, onig only), parquet 60.1.0 (2026-10-28; default features off, zstd only, used by
+# features off, onig only), parquet 60.2.0 (2026-11-21, for RUSTSEC-2026-0595; default features off, zstd only, used by
 # the lexph-ingest dev tool; `snap` added 2026-11-12 for the Snappy-compressed OmniCorpus
 # parquet, pulling snap 1.1.2 of 2026-07-15, BSD-3-Clause, ingest only), anyhow 1.0.104 (2026-07-18; lexph-ingest bin only).
 candle-core = { version = "=0.11.1", features = ["metal"] }
 candle-nn = { version = "=0.11.1", features = ["metal"] }
 candle-transformers = { version = "=0.11.1", features = ["metal"] }
 tokenizers = { version = "=0.23.2", default-features = false, features = ["onig"] }
-parquet = { version = "=60.1.0", default-features = false, features = ["zstd", "snap"] }
+parquet = { version = "=60.2.0", default-features = false, features = ["zstd", "snap"] }
 anyhow = "=1.0.104"
-# Phase 8 (owner-approved with the plan, D-23): the Keychain key store. The version DexFS already
+# Phase 8 (owner-approved with the plan, D-23): the Keychain; since Phase 10 it only
+# deletes the key that older versions saved. The version DexFS already
 # approved and pinned; it is already in this Cargo.lock (a transitive dependency), so the lockfile
 # gains no new version.
 security-framework = "=3.7.0"

@@ -1,9 +1,10 @@
-//! Resolves a chat's attachment ids to the documents sent to the model, in the chat's order.
+//! Resolves a chat's attachment ids to the documents offered to the model, in the chat's order.
 
 use crate::domain::attachment::{AttachmentTarget, attachment_target};
 use crate::domain::model_request::AttachedDoc;
+use crate::domain::pages::PageRange;
 use crate::error::{AppError, AppResult, ErrorCode};
-use crate::ports::DocStore;
+use crate::ports::{DocStore, PageStore};
 use crate::usecases::attachments::load_attachments;
 
 fn not_usable() -> AppError {
@@ -13,43 +14,45 @@ fn not_usable() -> AppError {
     )
 }
 
-/// One attached document per id. Unlike the web (which skipped them), an id that is malformed,
-/// names a missing or not-ready doc or part, or has no Files API id refuses the question, so the
-/// student never gets an answer that silently ignored a document.
+/// One attached document per id. An id that is malformed, names a missing or not-ready doc or
+/// part, or whose text was not read refuses the question, so the student never gets an answer
+/// that silently ignored a document.
 ///
 /// # Errors
 /// `DOC_NOT_FOUND` for such an id; store failures.
 pub(super) fn attached_docs(
-    docs: &dyn DocStore,
+    (docs, pages): (&dyn DocStore, &dyn PageStore),
     attachment_ids: &[String],
 ) -> AppResult<Vec<AttachedDoc>> {
     load_attachments(docs, attachment_ids)?
         .iter()
         .map(|l| {
             let r = l.reference.as_ref().ok_or_else(not_usable)?;
-            to_attached(&attachment_target(r, l.doc.as_ref()).ok_or_else(not_usable)?)
+            let target = attachment_target(r, l.doc.as_ref()).ok_or_else(not_usable)?;
+            to_attached(pages, &target)
         })
         .collect()
 }
 
-fn to_attached(target: &AttachmentTarget<'_>) -> AppResult<AttachedDoc> {
-    match target {
-        AttachmentTarget::Whole(doc) => Ok(AttachedDoc {
-            doc_id: doc.id.clone(),
-            library_title: doc.title.clone(),
-            title: doc.title.clone(),
-            file_id: doc.file_id.clone().ok_or_else(not_usable)?,
-            page_offset: 0,
-        }),
-        AttachmentTarget::Part(doc, part) => Ok(AttachedDoc {
-            doc_id: doc.id.clone(),
-            library_title: doc.title.clone(),
-            title: format!(
-                "{} (pp. {}\u{2013}{})",
-                doc.title, part.start_page, part.end_page
-            ),
-            file_id: part.file_id.clone().ok_or_else(not_usable)?,
-            page_offset: part.start_page - 1,
-        }),
+fn to_attached(pages: &dyn PageStore, target: &AttachmentTarget<'_>) -> AppResult<AttachedDoc> {
+    let (AttachmentTarget::Whole(doc) | AttachmentTarget::Part(doc, _)) = target;
+    let total = pages.page_total(&doc.id)?;
+    let range = match target {
+        AttachmentTarget::Whole(_) => PageRange {
+            start_page: 1,
+            end_page: total,
+        },
+        AttachmentTarget::Part(_, part) => PageRange {
+            start_page: part.start_page,
+            end_page: part.end_page.min(total),
+        },
+    };
+    if range.end_page < range.start_page {
+        return Err(not_usable());
     }
+    Ok(AttachedDoc {
+        doc_id: doc.id.clone(),
+        title: doc.title.clone(),
+        pages: range,
+    })
 }

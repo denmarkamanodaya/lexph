@@ -6,6 +6,7 @@ import { $ } from './dom.js';
 
 const POLL_MS = 500;
 const TIMEOUT_MS = 60_000;
+const EXIT_MS = 900; // the slide in style.css `.loading`
 
 /**
  * "Loading 10,870 Philippine laws…", or without the number when it is not known; with cases
@@ -55,7 +56,9 @@ export function showLoading(lawCount, features) {
   $('#loading').hidden = false;
 }
 
-/** Hides the launch screen. */
+/** Slides the launch screen up and away, then hides it. */
 export function hideLoading() {
-  $('#loading').hidden = true;
+  const screen = $('#loading');
+  screen.classList.add('leaving');
+  setTimeout(() => { screen.hidden = true; }, EXIT_MS);
 }

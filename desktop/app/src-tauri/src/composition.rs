@@ -1,32 +1,26 @@
 //! The composition root: builds every adapter once, binds them to the use cases' deps, and holds
 //! the running asks. The only place that reads configuration
-//! (`lexph_contracts::config`, `model_config`) and loads the user's Claude key from the
-//! Keychain into the shared key slot (Phase 8).
+//! (`lexph_contracts::config`) and this Mac's environment (`ai::claude_code_config`).
 
-use crate::ai::AiPorts;
+use crate::ai::{AiPorts, claude_code_config};
 use crate::asks::Asks;
 use lexph_adapters::disk_file_store::DiskFileStore;
-use lexph_adapters::keychain::KeychainSecretStore;
 use lexph_adapters::sqlite::SqliteStore;
 use lexph_adapters::system::{RandomIdGenerator, SystemClock};
-use lexph_anthropic::SharedKey;
 use lexph_contracts::config::{DAILY_QUESTION_CAP, MAX_ATTACHED_DOCS, MODEL_IDS, MODEL_LABELS};
-use lexph_contracts::model_config::MAX_TOKENS;
-use lexph_core::domain::parts::SplitLimits;
 use lexph_core::error::AppResult;
 use lexph_core::limits::MAX_HISTORY_TURNS;
 use lexph_core::model::Doc;
 use lexph_core::ports::{
-    CaseSearch, Clock, DocStore, FileStore, IdGenerator, LawSearch, SecretStore,
+    CaseSearch, ClaudeStatus, Clock, DocStore, FileStore, IdGenerator, LawSearch,
 };
 use lexph_core::usecases::ask::{AskConfig, AskDeps};
 use lexph_core::usecases::chats::ChatDeps;
 use lexph_core::usecases::docs::LibraryDeps;
-use lexph_core::usecases::keys::{self, KeyStatus};
 use lexph_core::usecases::processing::{self, ProcessingDeps};
 use lexph_core::usecases::projects::ProjectDeps;
 use lexph_core::usecases::search::SearchDeps;
-use lexph_core::usecases::settings::ConfigSource;
+use lexph_core::usecases::settings::{self, ConfigSource};
 use lexph_core::usecases::upload::UploadDeps;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -37,8 +31,6 @@ pub struct Composition {
     store: SqliteStore,
     files: DiskFileStore,
     ai: AiPorts,
-    /// Where the user's Claude key is kept (the Keychain in production).
-    secrets: Box<dyn SecretStore>,
     clock: Box<dyn Clock>,
     ids: Box<dyn IdGenerator>,
     /// The running asks and their cancel flags.
@@ -53,38 +45,25 @@ pub struct Composition {
 
 impl Composition {
     /// Opens the app data under `data_dir` (`lexph.db`, `docs/`) with the system clock, the
-    /// Anthropic adapters and the Keychain key store.
+    /// user's own Claude Code.
     ///
     /// # Errors
-    /// `INTERNAL` when the database, the docs folder or the Claude client cannot be opened.
+    /// `INTERNAL` when the database, the docs folder or this program cannot be found.
     pub fn open(data_dir: &Path) -> AppResult<Self> {
-        let ai = AiPorts::anthropic(SharedKey::default())?;
-        let secrets = Box::new(KeychainSecretStore::production());
-        Self::with_ports(data_dir, Box::new(SystemClock), ai, secrets)
+        let ai = AiPorts::claude_code(claude_code_config()?);
+        Self::with_ports(data_dir, Box::new(SystemClock), ai)
     }
 
-    /// The same with an injected clock, AI ports and key store (tests). Loads the saved key into
-    /// the shared slot; a key store that cannot be read is logged and leaves the slot empty (the
-    /// user is then asked for a key, never given a guessed one).
+    /// The same with an injected clock and AI ports (tests).
     ///
     /// # Errors
     /// `INTERNAL` when the database or the docs folder cannot be opened.
-    pub fn with_ports(
-        data_dir: &Path,
-        clock: Box<dyn Clock>,
-        ai: AiPorts,
-        secrets: Box<dyn SecretStore>,
-    ) -> AppResult<Self> {
+    pub fn with_ports(data_dir: &Path, clock: Box<dyn Clock>, ai: AiPorts) -> AppResult<Self> {
         let files = DiskFileStore::open(&data_dir.join("docs"))?;
-        match secrets.get_key() {
-            Ok(saved) => ai.key.replace(saved),
-            Err(e) => ai.log.warn("key.load_failed", e.code.as_str()),
-        }
         Ok(Self {
             store: SqliteStore::open(&data_dir.join(crate::data_dir::DB_FILE))?,
             files,
             ai,
-            secrets,
             clock,
             ids: Box::new(RandomIdGenerator::new(SystemClock)),
             asks: Asks::default(),
@@ -163,7 +142,6 @@ impl Composition {
             files: &self.files,
             clock: self.clock.as_ref(),
             ids: self.ids.as_ref(),
-            remote: self.ai.remote.as_ref(),
         }
     }
 
@@ -176,20 +154,18 @@ impl Composition {
         }
     }
 
-    /// The processing deps with the Claude per-document limits.
+    /// The processing deps.
     #[must_use]
     pub fn processing(&self) -> ProcessingDeps<'_> {
         ProcessingDeps {
             docs: &self.store,
             files: &self.files,
-            splitter: self.ai.splitter.as_ref(),
-            remote: self.ai.remote.as_ref(),
-            limits: SplitLimits::CLAUDE,
-            key_configured: self.ai_ready(),
+            reader: self.ai.reader.as_ref(),
+            pages: &self.store,
         }
     }
 
-    /// Processes one confirmed doc (split, upload, ready or failed). Runs on a blocking thread.
+    /// Processes one confirmed doc (its page texts read and stored; then ready or failed). Runs on a blocking thread.
     ///
     /// # Errors
     /// The failure that stopped it; the doc is then `failed`.
@@ -197,17 +173,17 @@ impl Composition {
         processing::process_doc(&self.processing(), doc_id)
     }
 
-    /// Records a warning (never prompts, answers, titles or keys).
+    /// Records a warning (never prompts, answers or titles).
     pub fn warn(&self, event: &str, reason: &str) {
         self.ai.log.warn(event, reason);
     }
 
-    /// The docs to process again at start (left in `processing`, or ready from a Phase-1 build).
+    /// The docs to process again at start (left in `processing`, or ready without page texts from a version before 0.4).
     ///
     /// # Errors
     /// Store failures.
     pub fn docs_to_resume(&self) -> AppResult<Vec<String>> {
-        processing::docs_to_resume(&self.store)
+        processing::docs_to_resume(&self.store, &self.store)
     }
 
     /// The ask deps, with the daily limit in force (the user's, else the default).
@@ -219,6 +195,8 @@ impl Composition {
         Ok(AskDeps {
             chats: &self.store,
             docs: &self.store,
+            pages: &self.store,
+            connection: self.ai.connection.as_ref(),
             model: self.ai.model.as_ref(),
             follow_ups: self.ai.follow_ups.as_ref(),
             law: self.law_search(),
@@ -228,15 +206,13 @@ impl Composition {
             clock: self.clock.as_ref(),
             config: AskConfig {
                 model_ids: &MODEL_IDS,
-                max_tokens: MAX_TOKENS,
                 max_history_turns: MAX_HISTORY_TURNS,
                 daily_question_cap,
             },
-            key_configured: self.ai_ready(),
         })
     }
 
-    /// The search-only deps (phase 9): the law and case indexes, no model and no key.
+    /// The search-only deps (phase 9): the law and case indexes, no model.
     #[must_use]
     pub fn search(&self) -> SearchDeps<'_> {
         SearchDeps {
@@ -291,39 +267,10 @@ impl Composition {
         })
     }
 
-    /// Whether a Claude key is loaded, so asking and uploads can work.
+    /// The state of the user's Claude Code, checked now (one short child process).
     #[must_use]
-    pub fn ai_ready(&self) -> bool {
-        self.ai.key.is_set()
-    }
-
-    /// The saved key's status (never the key).
-    ///
-    /// # Errors
-    /// `INTERNAL` when the key store cannot be read.
-    pub fn key_status(&self) -> AppResult<KeyStatus> {
-        keys::key_status(self.secrets.as_ref())
-    }
-
-    /// Checks and saves `raw`, then loads the saved key into the shared slot, so the next Claude
-    /// call uses it.
-    ///
-    /// # Errors
-    /// `KEY_INVALID`, `UPSTREAM_UNAVAILABLE`, `INTERNAL` (see `keys::save_key`).
-    pub fn save_key(&self, raw: &str) -> AppResult<KeyStatus> {
-        let status = keys::save_key(self.secrets.as_ref(), self.ai.verifier.as_ref(), raw)?;
-        self.ai.key.replace(self.secrets.get_key()?);
-        Ok(status)
-    }
-
-    /// Deletes the saved key and empties the shared slot.
-    ///
-    /// # Errors
-    /// `INTERNAL` when the key store cannot be written.
-    pub fn remove_key(&self) -> AppResult<KeyStatus> {
-        let status = keys::remove_key(self.secrets.as_ref())?;
-        self.ai.key.replace(None);
-        Ok(status)
+    pub fn claude_status(&self) -> ClaudeStatus {
+        self.ai.connection.status()
     }
 
     /// The daily question limit in force.
@@ -331,7 +278,7 @@ impl Composition {
     /// # Errors
     /// `INTERNAL` on a storage failure.
     pub fn daily_question_cap(&self) -> AppResult<u32> {
-        keys::daily_question_cap(&self.store, DAILY_QUESTION_CAP)
+        settings::daily_question_cap(&self.store, DAILY_QUESTION_CAP)
     }
 
     /// Saves a new daily question limit.
@@ -339,6 +286,6 @@ impl Composition {
     /// # Errors
     /// `VALIDATION_FAILED` outside 1..=10000; `INTERNAL` on a storage failure.
     pub fn set_daily_question_cap(&self, cap: u32) -> AppResult<u32> {
-        keys::update_daily_question_cap(&self.store, cap)
+        settings::update_daily_question_cap(&self.store, cap)
     }
 }

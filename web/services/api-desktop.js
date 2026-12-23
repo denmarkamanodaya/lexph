@@ -97,20 +97,15 @@ export const verifyCode = async () => {
 /** `get_config` → `{ model, models: [{ id, label }], maxAttachedDocs, dailyQuestionCap }`. */
 export const getConfig = () => call('get_config', {});
 
-/** `get_key_status {}` → `{ configured, hint }`; `hint` is the key's last 4 characters or null (Phase 8). */
-export const getKeyStatus = () => call('get_key_status', {});
+/** `get_claude_status {}` → `{ status: "ready"|"not_installed"|"not_signed_in"|"api_key"|"unavailable" }`. */
+export const getClaudeStatus = () => call('get_claude_status', {});
 
-/**
- * `set_api_key {key}` → `{ configured, hint }`. The shell checks the format and the key live, stores
- * it in the Keychain and swaps the AI ports.
- * @param key - The pasted Claude API key (`sk-ant-…`).
- * @returns The new key status.
- * @throws ApiError `KEY_INVALID` (bad format or rejected) or `UPSTREAM_UNAVAILABLE`.
- */
-export const setApiKey = (key) => call('set_api_key', { key });
-
-/** `remove_api_key {}` → `{ configured: false, hint: null }`: deletes the key from the Keychain. */
-export const removeApiKey = () => call('remove_api_key', {});
+/** The app's version, such as `0.5.0` (Tauri's own app API; its one source is tauri.conf.json). */
+export const getAppVersion = async () => {
+  const app = globalThis.window?.__TAURI__?.app;
+  if (!app) throw new ApiError('INTERNAL', 'The desktop bridge is not available.');
+  return app.getVersion();
+};
 
 /** `get_settings {}` → `{ dailyQuestionCap }` (user settings kept on this Mac). */
 export const getSettings = () => call('get_settings', {});
@@ -164,7 +159,7 @@ export const getChat = (chatId) => call('get_chat', { chatId });
 
 /**
  * `search_offline {chatId, text}` → `{ message }` (phase 9): the shell searches the laws and
- * decisions on this Mac with no Claude key, and stores the question and the result list as a turn.
+ * decisions on this Mac with no Claude connection, and stores the question and the result list as a turn.
  * @param chatId - Chat id.
  * @param text - The question, 1..8000 chars.
  * @returns The stored answer message (`stopReason: "search_only"`).
@@ -278,7 +273,7 @@ export async function askStream(chatId, text, { model, onText, onCitation, onFol
       else if (event === 'done') finish(resolve, data);
       else if (event === 'error') {
         const e = data?.error ?? {};
-        finish(reject, new ApiError(e.code ?? 'INTERNAL', e.message ?? 'The answer failed.', { requestId: e.requestId }));
+        finish(reject, toApiError({ ...e, code: e.code ?? 'INTERNAL', message: e.message ?? 'The answer failed.' }));
       }
     };
     signal?.addEventListener('abort', onAbort, { once: true });

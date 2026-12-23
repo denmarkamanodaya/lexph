@@ -1,9 +1,8 @@
-//! Live end-to-end check (phase-2 exit), IGNORED by default: it calls the real Claude API with the
-//! key from `LEXPH_LIVE_KEY` (read at run time) and costs a few cents. Run by hand:
+//! Live document check, IGNORED by default: it uses this Mac's signed-in Claude Code. Run by hand:
 //! `cargo test -p lexph-app --test live -- --ignored --nocapture`, with `LEXPH_LIVE_REPORT`
 //! naming the JSON report file. Flow: a generated 150-page PDF over 30 MiB is uploaded in 8 MiB
-//! chunks, confirmed, split into two parts and uploaded to the Files API; part 2 is attached and
-//! asked about with Haiku 5.5; the page citation must map back to page 137; the doc is deleted.
+//! chunks and confirmed, its page texts are read, it is attached and asked about with Haiku 5.5;
+//! the page citation must name page 137; the doc is deleted.
 
 // Test helpers outside #[test] fns: a failed setup must fail the test loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -14,17 +13,6 @@ use lexph_app::commands::upload::RawChunk;
 use lexph_app::commands::{ask, chats, docs, upload};
 use lexph_app::composition::Composition;
 use serde_json::{Value, json};
-
-/// The real composition on `dir` with the Claude key given at run time (`LEXPH_LIVE_KEY`),
-/// kept in memory instead of the Keychain.
-fn live_composition(dir: &std::path::Path) -> Composition {
-    let key = std::env::var("LEXPH_LIVE_KEY").expect("LEXPH_LIVE_KEY");
-    let ai =
-        lexph_app::ai::AiPorts::anthropic(lexph_anthropic::SharedKey::from(key.as_str())).unwrap();
-    let secrets = Box::new(lexph_testkit::fakes::MemorySecretStore::holding(&key));
-    let clock = Box::new(lexph_adapters::system::SystemClock);
-    Composition::with_ports(dir, clock, ai, secrets).unwrap()
-}
 
 const HOLDING_PAGE: u32 = 137;
 const HOLDING: &str = "The Court holds that the accused acted in self-defense because the battering cycle was proven.";
@@ -94,16 +82,16 @@ fn report(pdf_bytes: usize, ready: &Value, events: &[Value], deleted: bool) -> V
 }
 
 #[test]
-#[ignore = "calls the real Claude API (costs money); run by hand"]
-fn a_large_pdf_splits_uploads_and_answers_with_a_mapped_page_citation() {
+#[ignore = "uses this Mac's Claude plan; run by hand"]
+fn a_question_about_a_large_pdf_is_answered_with_its_page() {
     let dir = tempfile::tempdir().unwrap();
-    let core = live_composition(dir.path());
+    let core = support::live_composition(dir.path(), env!("CARGO_BIN_EXE_lexph"));
     let pdf = lexph_testkit::pdf::make_pdf_with_text(150, |_| 230_000, page_text);
 
     let id = upload_all(&core, &pdf);
     let confirmed = serde_json::to_value(docs::confirm(&core, &id).unwrap()).unwrap();
     let ready = serde_json::to_value(docs::process(&core, &id).unwrap()).unwrap();
-    let chat = chats::create(&core, Some(&[format!("{id}:p2")]))
+    let chat = chats::create(&core, Some(std::slice::from_ref(&id)))
         .unwrap()
         .chat
         .summary
@@ -117,7 +105,7 @@ fn a_large_pdf_splits_uploads_and_answers_with_a_mapped_page_citation() {
     }
     assert!(pdf.len() > 31_457_280);
     assert_eq!(confirmed["doc"]["status"], "processing");
-    assert_eq!(ready["doc"]["parts"].as_array().unwrap().len(), 2);
+    assert_eq!(ready["doc"]["status"], "ready");
     assert_eq!(
         report["eventNames"].as_array().unwrap().last(),
         Some(&json!("done"))

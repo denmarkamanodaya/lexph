@@ -76,19 +76,21 @@ fn sqlite_keeps_the_settings_store_contract() {
     lexph_testkit::contract::settings_store_contract(memory);
 }
 
-/// The real login Keychain, on a throwaway service name that each run deletes before and after.
 #[test]
-fn keychain_keeps_the_secret_store_contract() {
-    use lexph_adapters::keychain::KeychainSecretStore;
-    use lexph_core::ports::SecretStore;
+fn sqlite_keeps_the_page_store_contract() {
+    lexph_testkit::contract::page_store_contract(memory);
+}
+
+/// The real login Keychain, on a throwaway service name.
+#[test]
+fn deletes_a_saved_key_and_succeeds_when_there_is_none() {
+    use lexph_adapters::keychain::delete_saved_key;
+    use security_framework::passwords::{get_generic_password, set_generic_password};
     let service = format!("ph.lexph.desktop.test-{}", std::process::id());
-    let make = || {
-        let store = KeychainSecretStore::at(&service, "contract");
-        store.delete_key().unwrap();
-        store
-    };
+    set_generic_password(&service, "legacy", b"sk-ant-test").unwrap();
 
-    lexph_testkit::contract::secret_store_contract(make);
+    delete_saved_key(&service, "legacy").unwrap();
 
-    make();
+    assert!(get_generic_password(&service, "legacy").is_err());
+    delete_saved_key(&service, "legacy").unwrap();
 }

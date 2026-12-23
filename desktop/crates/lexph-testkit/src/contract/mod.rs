@@ -6,24 +6,24 @@ mod cases;
 mod chats;
 mod docs;
 mod files;
-mod keys;
 mod law;
 mod processing;
 mod projects;
+mod settings;
 mod usage;
 
 pub use answer::{
-    FollowUpReply, answer_model_contract, follow_up_suggester_contract, sample_request,
-    sample_script, tool_use_script,
+    FollowUpReply, RecordingHandler, answer_model_contract, follow_up_suggester_contract,
+    sample_call, sample_request, sample_script,
 };
 pub use cases::{KnownCase, SAMPLE_CASE, case_search_contract};
 pub use chats::chat_store_contract;
 pub use docs::doc_store_contract;
 pub use files::file_store_contract;
-pub use keys::{secret_store_contract, settings_store_contract};
 pub use law::law_search_contract;
-pub use processing::{pdf_splitter_contract, remote_files_contract};
+pub use processing::{page_store_contract, pdf_text_reader_contract};
 pub use projects::project_store_contract;
+pub use settings::settings_store_contract;
 pub use usage::usage_meter_contract;
 
 use lexph_core::error::{AppResult, ErrorCode};

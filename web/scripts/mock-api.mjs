@@ -43,8 +43,10 @@ const db = {
   usage: { today: zeroUsage(), total: zeroUsage() },
 };
 const models = [
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
   { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+  { id: 'claude-opus-5-6', label: 'Opus 5.6' },
   { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
 ];
 const config = { model: models[0].id, models, maxAttachedDocs: 5, dailyQuestionCap: 50 };

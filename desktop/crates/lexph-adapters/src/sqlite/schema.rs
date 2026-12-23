@@ -53,7 +53,8 @@ CREATE TABLE auth_state (
 ) STRICT;
 ";
 
-/// Phase 2: the Files API id of a whole doc and of each part (expand only; nothing is removed).
+/// Phase 2: the Files API id of a whole doc and of each part. Unused since Phase 10, when documents
+/// stopped being uploaded; kept because schema steps only add.
 const V2: &str = "
 ALTER TABLE docs ADD COLUMN file_id TEXT;
 ALTER TABLE doc_parts ADD COLUMN file_id TEXT;
@@ -72,11 +73,19 @@ CREATE TABLE settings (
 ) STRICT;
 ";
 
+/// Phase 10: the text of every page of a document, read on this Mac (expand only).
+const V6: &str = "
+CREATE TABLE doc_pages (
+  doc_id TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE, page INTEGER NOT NULL,
+  text TEXT NOT NULL, PRIMARY KEY (doc_id, page)
+) STRICT;
+";
+
 /// Every schema step, oldest first.
-const STEPS: [&str; 5] = [V1, V2, V3, V4, V5];
+const STEPS: [&str; 6] = [V1, V2, V3, V4, V5, V6];
 
 /// The schema version this build writes.
-pub(crate) const CURRENT: i64 = 5;
+pub(crate) const CURRENT: i64 = 6;
 
 /// Applies every step after the stored version in one immediate transaction.
 ///
@@ -169,5 +178,19 @@ mod tests {
 
         let (title, statutes): (String, bool) = pair(&conn, "SELECT title, statutes FROM chats");
         assert_eq!((title.as_str(), statutes), ("Torts", true));
+    }
+
+    #[test]
+    fn a_v5_file_migrates_and_its_docs_have_no_pages_yet() {
+        let conn = migrated_from(
+            5,
+            "INSERT INTO docs VALUES ('00000000000000d1','Case',10,'ready',1,3,1,'file_x',1);",
+        );
+
+        let counts: (i64, i64) = pair(
+            &conn,
+            "SELECT (SELECT count(*) FROM docs), (SELECT count(*) FROM doc_pages)",
+        );
+        assert_eq!(counts, (1, 0));
     }
 }

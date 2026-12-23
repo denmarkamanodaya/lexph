@@ -1,11 +1,16 @@
-//! Get config and get usage: ported from `get-config` and `get-usage` tests.
+//! Get config, get usage and the daily question limit.
 
 // Test helpers outside #[test] fns: a failed setup must fail the test loudly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use lexph_core::error::ErrorCode;
 use lexph_core::model::Usage;
-use lexph_core::ports::UsageMeter;
-use lexph_core::usecases::settings::{ConfigSource, ModelOption, get_config, get_usage};
+use lexph_core::ports::{SettingsStore, UsageMeter};
+use lexph_core::usecases::settings::{
+    ConfigSource, ModelOption, daily_question_cap, get_config, get_usage, update_daily_question_cap,
+};
+use lexph_testkit::contract::assert_code;
+use lexph_testkit::fakes::MemoryStore;
 use lexph_testkit::world::World;
 
 #[test]
@@ -55,4 +60,34 @@ fn reads_today_by_the_utc_day_of_the_clock() {
 
     assert_eq!(report.today, call);
     assert_eq!(report.total.input, 2);
+}
+
+#[test]
+fn uses_the_default_daily_limit_until_the_user_sets_one() {
+    let settings = MemoryStore::new();
+
+    assert_eq!(daily_question_cap(&settings, 100).unwrap(), 100);
+    update_daily_question_cap(&settings, 25).unwrap();
+
+    assert_eq!(daily_question_cap(&settings, 100).unwrap(), 25);
+}
+
+#[test]
+fn accepts_daily_limits_from_one_to_ten_thousand_only() {
+    let settings = MemoryStore::new();
+
+    assert_code(
+        update_daily_question_cap(&settings, 0),
+        ErrorCode::ValidationFailed,
+    );
+    assert_code(
+        update_daily_question_cap(&settings, 10_001),
+        ErrorCode::ValidationFailed,
+    );
+    assert_eq!(update_daily_question_cap(&settings, 1).unwrap(), 1);
+    assert_eq!(
+        update_daily_question_cap(&settings, 10_000).unwrap(),
+        10_000
+    );
+    assert_eq!(settings.daily_question_cap().unwrap(), Some(10_000));
 }
